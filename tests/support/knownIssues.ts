@@ -43,6 +43,10 @@ export const KNOWN_ISSUES = {
     summary:
       'My Book alert cards (Inbox / Dismissed Alerts) can have an empty description: just "Alert:" and nothing after it (seen Dec 2026 in the Inbox on an alert of category "Account Context", action "AWS Lifecycle - Churn Risk Mitigation").',
   },
+  expansionPlanLiteralNewline: {
+    summary:
+      'Account page Expansion Plan card descriptions end with a literal "\\n" (backslash + n) shown to the user, e.g. "…in vendor funding.\\n" (seen Dec 2026 on all three plans for Inflexion Buyout V Investments LP).',
+  },
 } satisfies Record<string, KnownIssue>;
 
 function describeIssue(issue: KnownIssue): string {
