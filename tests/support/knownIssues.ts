@@ -39,6 +39,10 @@ export const KNOWN_ISSUES = {
     summary:
       'Each new Expansion Coach session requests GET /csm/coach-sessions/expansion_coach/<sessionId>/materials, which returns 404 (the FFA equivalent succeeds).',
   },
+  inboxAlertEmptyDescription: {
+    summary:
+      'My Book alert cards (Inbox / Dismissed Alerts) can have an empty description: just "Alert:" and nothing after it (seen Dec 2026 in the Inbox on an alert of category "Account Context", action "AWS Lifecycle - Churn Risk Mitigation").',
+  },
 } satisfies Record<string, KnownIssue>;
 
 function describeIssue(issue: KnownIssue): string {

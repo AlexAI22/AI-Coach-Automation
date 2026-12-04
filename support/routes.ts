@@ -15,3 +15,12 @@ export const CUSTOMER_ACCOUNT_PATH = '/customer-value-portal/customer';
 
 /** Customer Value Portal customer list. */
 export const CUSTOMER_VALUE_PORTAL_PATH = '/customer-value-portal';
+
+/** Customer Value Portal "My Book (Beta)" view (left option of the view switcher). */
+export const MY_BOOK_PATH = '/customer-value-portal/book';
+
+/**
+ * Customer Value Portal "Customer List" view, as linked from the My Book view
+ * switcher. Note it is NOT the same path as CUSTOMER_VALUE_PORTAL_PATH.
+ */
+export const CUSTOMER_LIST_VIEW_PATH = '/customer-value-portal/customers';

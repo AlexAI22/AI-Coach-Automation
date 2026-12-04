@@ -61,6 +61,7 @@ runtime; no `.env` loader is used.
 | `RETRIES` | number of retries per failed test | `0` locally, `2` on CI |
 | `TRACE` | `on` = record ONE trace for the whole run (contains the login request, so keep it local) | off |
 | `PROJECT_NAME` | Sales Coach project used by the download spec | `Tesla - Q4 2026 Account Plan` |
+| `MY_BOOK_SCOPE` | expected `"<team>, <region>"` in the My Book (Beta) subtitle for the logged-in account | `Books, EMEA` |
 
 Both credential naming schemes are accepted; the `AICoach_MICROSOFT_*` names win when
 both are set. A trailing newline in a secret is trimmed automatically.
@@ -113,6 +114,7 @@ Each suite has a plain, a `:headed` and (mostly) a `:secure` variant, e.g.
 | `npm run test:download-response` | `downloadAgentResponse.spec.ts` | "Download response" `.docx` export for every agent chat in a project |
 | `npm run test:personal-digest` | `personal-digest.spec.ts` | Personal Digest → Daily Digest |
 | `npm run test:customer-cvp` | `customer-cvp.spec.ts` | Customer Value Portal list, search, currency, pagination, account detail |
+| `npm run test:my-book` | `myBook*.spec.ts` (5 specs) | Customer Value Portal → My Book (Beta): header (view switcher, Demo Mode, text, controls), the Accounts tab (tabs, counts, columns, row values, priority order, sorting, row expand, account navigation), the Inbox tab (first 3 alert cards, Upcoming events text), the Dismissed Alerts tab (first 3 dismissed alerts) and the Campaign Announcements tab (filters, summary, first 3 announcements) |
 | `npm run test:ffa-coach-me` | `coachMeFFA.spec.ts` | FFA tab + Coach Me prompts (read-only) |
 | `npm run test:ffa-coach-me-answers` | `coachMeFFAAnswers.spec.ts` | Runs each FFA prompt and checks the AI answer |
 | `npm run test:expansion-coach-me` | `expansionPlanCoachMe.spec.ts` | Expansion Plan tab + Coach Me prompts (read-only) |
@@ -125,9 +127,13 @@ Each suite has a plain, a `:headed` and (mostly) a `:secure` variant, e.g.
 | `npm run report` | | Open the last HTML report |
 | `npm run typecheck` | | Type-check every spec, page object and support file |
 
-> **Opportunities Coach Me answers are opt-in.** `coachMeOpportunities.spec.ts` (prompts,
-> read-only) runs by default. `coachMeOpportunitiesAnswers.spec.ts` (8 real AI runs) is
-> skipped unless `RUN_OPPORTUNITIES` is set — run it with `npm run test:opportunities:answers`.
+> **Opportunities Coach Me answers are opt-in LOCALLY.** `coachMeOpportunities.spec.ts`
+> (prompts, read-only) runs by default. `coachMeOpportunitiesAnswers.spec.ts` (8 real AI
+> runs) is skipped unless `RUN_OPPORTUNITIES` is set — run it with
+> `npm run test:opportunities:answers`. **CI sets `RUN_OPPORTUNITIES=1` for every run**, so
+> the `answers` / `nightly` / `coach-me` / `full` suites do include it; the gate only keeps
+> a bare local `playwright test` from triggering eight AI runs. (It did apply to CI until
+> Nov 2026, which meant those suites reported green having silently skipped the spec.)
 
 The Coach Me answer specs share their per-prompt flow and answer checks
 (`MIN_ANSWER_LENGTH`, content-gap/placeholder/topic checks, attachment, clear chat) in
@@ -277,6 +283,13 @@ credentials are never stored in the repository.
 │   ├── DraftChatPage.ts                # Project view (agent cards) and the draft-chat form
 │   ├── PersonalDigestPage.ts           # Personal Digest → Daily Digest / Market Trends
 │   ├── CustomerValuePortalPage.ts      # Customer list, search, Demo Mode, currency, pagination
+│   ├── MyBookBeta.ts                   # My Book (Beta) view: header, view switcher, Demo Mode
+│   ├── MyBookTabs.ts                   # My Book (Beta) tab strip: Accounts / Inbox / Dismissed Alerts / Campaign Announcements
+│   ├── MyBookAccounts.ts               # My Book (Beta) Accounts tab: "Accounts by priority" table
+│   ├── MyBookInbox.ts                  # My Book (Beta) Inbox tab: Alerts & Actions cards, Upcoming events
+│   ├── MyBookDismissedAlerts.ts        # My Book (Beta) Dismissed Alerts tab
+│   ├── MyBookCampaigns.ts              # My Book (Beta) Campaign Announcements tab
+│   ├── MyBookAlertCard.ts              # Alert card reader shared by the Inbox and Dismissed Alerts tabs
 │   ├── CustomerAccountPage.ts          # Account detail: KPIs, tabs (Expansion Plan, Opportunities, Account Roadmap, Deep Dive, FFA, …)
 │   └── CoachMeModalPage.ts             # Coach Me modal: suggested questions, Ask, answers, Clear chat
 ├── tests/
@@ -285,6 +298,11 @@ credentials are never stored in the repository.
 │   ├── downloadAgentResponse.spec.ts   # .docx export of every agent chat in a project
 │   ├── personal-digest.spec.ts         # Daily Digest
 │   ├── customer-cvp.spec.ts            # Customer Value Portal + account detail
+│   ├── myBookBeta.spec.ts              # My Book (Beta) header (cases in features/myBookBeta.feature)
+│   ├── myBookAccounts.spec.ts          # My Book (Beta) Accounts tab (same feature file)
+│   ├── myBookInbox.spec.ts             # My Book (Beta) Inbox tab (same feature file)
+│   ├── myBookDismissedAlerts.spec.ts   # My Book (Beta) Dismissed Alerts tab (same feature file)
+│   ├── myBookCampaigns.spec.ts         # My Book (Beta) Campaign Announcements tab (same feature file)
 │   ├── coachMeFFA.spec.ts              # FFA Coach Me prompts (read-only)
 │   ├── coachMeFFAAnswers.spec.ts       # FFA Coach Me AI answers
 │   ├── expansionPlanCoachMe.spec.ts    # Expansion Plan Coach Me prompts (read-only)
@@ -410,4 +428,5 @@ On CI, download the `playwright-report-<run_id>` artifact from the workflow run.
 | A second browser window appears mid-run | Playwright discards the worker after a test failure and reopens the window; the login-form specs also use their own logged-out window. |
 | Headed Chrome window is black | GPU/occlusion issue on Windows; the config's launch flags handle it. Make sure you haven't added `--disable-software-rasterizer`. |
 | Run is too slow to watch / too slow overall | Tune `SLOWMO` (e.g. `SLOWMO=0`), or run `HEADLESS=true`. |
-| `coachMeOpportunitiesAnswers.spec.ts` reports every test as skipped | It is gated behind `RUN_OPPORTUNITIES`; use `npm run test:opportunities:answers`. |
+| `coachMeOpportunitiesAnswers.spec.ts` reports every test as skipped | It is gated behind `RUN_OPPORTUNITIES`; use `npm run test:opportunities:answers`. CI sets it automatically, so on CI this means something else. |
+| An answer is reported as usable but is clearly cut off | `waitForAnswer()` infers completion from settled text + an idle Coach API. If the log warns that calls were still in flight, raise `ANSWER_NETWORK_GRACE_MS` / `ANSWER_STABLE_POLLS` in [pages/CoachMeModalPage.ts](pages/CoachMeModalPage.ts). |
