@@ -8,6 +8,7 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import { AUTH_FILE, ensureAuthenticated, savedSessionExists } from '../../support/session';
+import { stopWatchingHttpErrors } from './httpErrors';
 
 /**
  * ONE browser, opened once, for the whole run.
@@ -58,6 +59,8 @@ type SharedTestFixtures = {
   anonPage: Page;
   /** Automatic: attaches a screenshot + page state to every failing test. */
   failureArtifacts: void;
+  /** Automatic: removes the `response` listeners watchHttpErrors() added. */
+  httpErrorWatchers: void;
 };
 
 const TRACE_ENABLED = (process.env.TRACE ?? '').toLowerCase() === 'on';
@@ -192,16 +195,14 @@ export const test = base.extend<SharedTestFixtures, SharedWorkerFixtures>({
 
   page: async ({ sharedPage }, use) => {
     await use(sharedPage);
-    // watchHttpErrors() adds a 'response' listener per test; on a long-lived
-    // page those would pile up (and keep filling the arrays of finished tests),
-    // so drop them between tests.
-    sharedPage.removeAllListeners('response');
+    // The 'response' listeners watchHttpErrors() adds are cleaned up by the
+    // automatic httpErrorWatchers fixture below, not here: a spec that takes
+    // the worker-scoped `sharedPage` directly never runs this teardown.
   },
 
   anonPage: async ({ anonWindow }, use) => {
     await use(anonWindow);
     await anonWindow.context().clearCookies();
-    anonWindow.removeAllListeners('response');
   },
 
   /*
@@ -219,6 +220,25 @@ export const test = base.extend<SharedTestFixtures, SharedWorkerFixtures>({
       if (FAILURE_ARTIFACTS_ENABLED && testInfo.status !== testInfo.expectedStatus) {
         await attachFailureArtifacts(testInfo);
       }
+    },
+    { auto: true },
+  ],
+
+  /*
+   * Removes the `response` listeners watchHttpErrors() added, for EVERY test —
+   * including the ones that take the worker-scoped `sharedPage` directly and so
+   * never run the `page` fixture's teardown. Those listeners used to survive
+   * for the rest of the worker, still appending to the arrays of tests that had
+   * already finished.
+   *
+   * Declares no dependencies, so it tears down after the test body and after
+   * the `page`/`anonPage` teardowns, by which point nothing is still asserting
+   * on a collected array.
+   */
+  httpErrorWatchers: [
+    async ({}, use) => {
+      await use();
+      stopWatchingHttpErrors();
     },
     { auto: true },
   ],

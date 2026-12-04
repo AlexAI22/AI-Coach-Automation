@@ -119,6 +119,15 @@ jobs:
           # A failing AI-answer test costs 2-5 minutes PER ATTEMPT, so the
           # nightly halves the retry budget the fast suites keep.
           RETRIES: ${{ (github.event_name == 'schedule' || github.event.inputs.suite == 'nightly' || github.event.inputs.suite == 'answers') && '1' || '2' }}
+          # coachMeOpportunitiesAnswers.spec.ts skips itself unless this is set.
+          # The gate exists so a bare local `playwright test` does not trigger
+          # eight real AI runs - it was never meant to apply to CI, but nothing
+          # set it here, so every suite that ADVERTISES the AI answer specs
+          # (answers / nightly / coach-me / full) silently ran eight cases short
+          # and still went green. Suite selection on CI is by @ai / @mutating
+          # tag, so setting this unconditionally is safe: smoke excludes @ai and
+          # so never reaches this spec regardless.
+          RUN_OPPORTUNITIES: '1'
         run: |
           # Groups are selected by Playwright TAGS, not by title text, so renaming
           # a test cannot silently move it into another suite:

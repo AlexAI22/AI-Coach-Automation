@@ -1,4 +1,4 @@
-import { Page, Locator, expect } from '@playwright/test';
+import { Page, Locator, Request, expect } from '@playwright/test';
 
 /**
  * "AI Coach" (Coach Me) modal, opened from an opportunity card's "Coach Me"
@@ -86,8 +86,43 @@ export class CoachMeModalPage {
   readonly userMessages: Locator;
   readonly assistantMessages: Locator;
 
+  /**
+   * Coach API calls started since tracking began that have not settled yet.
+   * Non-null only between startCoachApiTracking() and its disposer; see
+   * waitForAnswer().
+   */
+  private coachApiInFlight: Set<Request> | null = null;
+  /** Disposer for the listeners behind `coachApiInFlight`. */
+  private stopCoachApiTracking: (() => void) | null = null;
+
   /** Empty-state copy shown before anything has been asked. */
   static readonly EMPTY_STATE = 'Ask a question or choose a suggested prompt below to get started.';
+
+  /**
+   * The Coach Me API namespace. A request in flight here means the backend is
+   * still producing the answer. Deliberately NOT the whole app host: unrelated
+   * polling/telemetry would then hold every answer back.
+   */
+  static readonly COACH_API_PATH = '/csm/coach-sessions/';
+
+  /** Poll interval of the answer-completion check. */
+  static readonly ANSWER_POLL_MS = 2000;
+
+  /**
+   * Consecutive unchanged polls before the answer TEXT counts as settled
+   * (5 x 2s = 10s). Three polls (6s) was not enough — a streaming answer that
+   * stalled mid-sentence for six seconds looked finished, and the truncated
+   * text then sailed past the MIN_ANSWER_LENGTH floor as a false PASS.
+   */
+  static readonly ANSWER_STABLE_POLLS = 5;
+
+  /**
+   * How long settled text may be held back waiting for the Coach API to go
+   * quiet. A CAP, not a requirement: if a long-lived request never settles the
+   * answer is still accepted, so this can only ever delay a pass, never turn a
+   * finished answer into a timeout.
+   */
+  static readonly ANSWER_NETWORK_GRACE_MS = 20000;
 
   /**
    * Markers of a failed/degraded AI run. Kept deliberately specific: loose
@@ -286,36 +321,124 @@ export class CoachMeModalPage {
       await expect(this.questionField).toHaveValue(text, { timeout: 3000 });
     }).toPass({ timeout: 30000 });
     await expect(this.askButton).toBeEnabled();
+    // Start watching the Coach API BEFORE submitting: the request that produces
+    // the answer is the one waitForAnswer() most needs to see, and a listener
+    // attached after the click would miss it entirely.
+    this.startCoachApiTracking();
     await this.askButton.click();
+  }
+
+  /**
+   * Begins recording in-flight Coach API calls, for waitForAnswer().
+   *
+   * Any previous tracker is disposed first, so a flow that is abandoned between
+   * asking and waiting (a failure mid-test) leaks at most ONE pair of listeners
+   * per page object, replaced on the next ask rather than accumulating on the
+   * run's long-lived shared page.
+   */
+  private startCoachApiTracking(): void {
+    this.stopCoachApiTracking?.();
+
+    const inFlight = new Set<Request>();
+    const onRequest = (req: Request) => {
+      if (req.url().includes(CoachMeModalPage.COACH_API_PATH)) inFlight.add(req);
+    };
+    const onSettled = (req: Request) => {
+      inFlight.delete(req);
+    };
+    this.page.on('request', onRequest);
+    this.page.on('requestfinished', onSettled);
+    this.page.on('requestfailed', onSettled);
+
+    this.coachApiInFlight = inFlight;
+    this.stopCoachApiTracking = () => {
+      this.page.off('request', onRequest);
+      this.page.off('requestfinished', onSettled);
+      this.page.off('requestfailed', onSettled);
+      this.coachApiInFlight = null;
+      this.stopCoachApiTracking = null;
+    };
   }
 
   /**
    * Waits for the assistant's answer and returns its text.
    *
    * The bubble is created as soon as the question is sent and shows a loading
-   * indicator, so its mere presence proves nothing — only a non-empty length
-   * that stops changing does. "Ask" is NOT a completion signal: it goes back to
-   * disabled because submitting clears the input.
+   * indicator, so its mere presence proves nothing. "Ask" is NOT a completion
+   * signal either: it goes back to disabled because submitting clears the input.
+   *
+   * COMPLETION IS TWO CONDITIONS, not one:
+   *   1. the rendered text stops changing (ANSWER_STABLE_POLLS unchanged polls), and
+   *   2. the Coach API has no request in flight.
+   *
+   * Text stability ALONE is not sufficient and was producing false passes: a
+   * streaming answer that stalls for the stability window reads as finished,
+   * and the truncated text is long enough to clear MIN_ANSWER_LENGTH, so the
+   * suite reports a usable answer for a half-rendered one. That is the worst
+   * failure mode for a suite whose whole job is judging AI output.
+   *
+   * Condition 2 is capped by ANSWER_NETWORK_GRACE_MS so it can only ever delay
+   * a pass, never create a timeout that did not exist before.
+   *
+   * NOTE: the app exposes no explicit "generating" state (no aria-busy, no
+   * stop-generating control). If one is ever added, assert on it instead — it
+   * would be exact where this is inferential.
    */
   async waitForAnswer(timeout = 420000): Promise<string> {
     const answer = this.assistantMessages.last();
     await answer.waitFor({ state: 'visible', timeout });
 
-    const deadline = Date.now() + timeout;
-    let previous = -1;
-    for (let stable = 0; stable < 3; ) {
-      if (Date.now() > deadline) {
-        throw new Error(
-          `The assistant answer did not finish rendering within ${timeout}ms ` +
-            `(last observed length: ${previous}).`,
-        );
+    // askSuggestedQuestion() normally starts this before submitting. Cover the
+    // caller that waits without having asked through it.
+    if (!this.coachApiInFlight) this.startCoachApiTracking();
+    const inFlight = this.coachApiInFlight!;
+
+    try {
+      const deadline = Date.now() + timeout;
+      let previous = -1;
+      let stable = 0;
+      let settledAt = 0;
+
+      for (;;) {
+        if (Date.now() > deadline) {
+          throw new Error(
+            `The assistant answer did not finish rendering within ${timeout}ms ` +
+              `(last observed length: ${previous}, unchanged polls: ${stable}/` +
+              `${CoachMeModalPage.ANSWER_STABLE_POLLS}, Coach API calls still in ` +
+              `flight: ${inFlight.size}).`,
+          );
+        }
+        await this.page.waitForTimeout(CoachMeModalPage.ANSWER_POLL_MS);
+
+        const length = (await answer.innerText()).trim().length;
+        if (length > 0 && length === previous) {
+          stable += 1;
+        } else {
+          stable = 0;
+          settledAt = 0;
+        }
+        previous = length;
+
+        if (stable < CoachMeModalPage.ANSWER_STABLE_POLLS) continue;
+
+        // The text has settled. Accept it once the backend is idle too.
+        if (!settledAt) settledAt = Date.now();
+        if (inFlight.size === 0) break;
+
+        if (Date.now() - settledAt >= CoachMeModalPage.ANSWER_NETWORK_GRACE_MS) {
+          console.warn(
+            `[CoachMeModalPage] Answer text settled but ${inFlight.size} Coach API ` +
+              `call(s) were still in flight after ${CoachMeModalPage.ANSWER_NETWORK_GRACE_MS}ms — ` +
+              'accepting the answer as complete.',
+          );
+          break;
+        }
       }
-      await this.page.waitForTimeout(2000);
-      const length = (await answer.innerText()).trim().length;
-      stable = length > 0 && length === previous ? stable + 1 : 0;
-      previous = length;
+
+      return (await answer.innerText()).trim();
+    } finally {
+      this.stopCoachApiTracking?.();
     }
-    return (await answer.innerText()).trim();
   }
 
   /**
@@ -338,11 +461,25 @@ export class CoachMeModalPage {
   /** Empties the conversation so the next question starts from a clean slate. */
   async clearChat(): Promise<void> {
     await this.clearChatButton.click();
+
     // Some builds ask for confirmation; accept it if a dialog appears.
-    const confirm = this.page.getByRole('button', { name: /^(clear|confirm|yes)\b/i });
-    if (await confirm.first().isVisible().catch(() => false)) {
-      await confirm.first().click();
+    //
+    // SCOPED TO A DIALOG ON PURPOSE. This used to be a page-wide
+    // `getByRole('button', { name: /^(clear|confirm|yes)\b/i })`, which also
+    // matches the accessible name of the "Clear chat" TRIGGER above — so the
+    // branch fired on every call and clicked the toolbar button a second time,
+    // on a shared staging session. The Coach Me modal itself carries no
+    // role="dialog" (see the class comment), so this cannot resolve back into
+    // the modal and re-find that button.
+    const confirm = this.page
+      .getByRole('alertdialog')
+      .or(this.page.getByRole('dialog'))
+      .getByRole('button', { name: /^(clear|confirm|yes|ok)\b/i })
+      .first();
+    if (await confirm.isVisible().catch(() => false)) {
+      await confirm.click();
     }
+
     await expect(this.userMessages).toHaveCount(0, { timeout: 30000 });
     await expect(this.assistantMessages).toHaveCount(0, { timeout: 30000 });
   }
