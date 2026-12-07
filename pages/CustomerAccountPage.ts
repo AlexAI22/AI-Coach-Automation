@@ -264,9 +264,11 @@ export class CustomerAccountPage {
    * so each spec stays runnable in isolation. It costs nothing when the account
    * page loads normally.
    */
-  async goto(id = '0009623781', region?: string): Promise<void> {
+  async goto(id = '0009623781', region?: string, from?: string): Promise<void> {
     const params = new URLSearchParams({ id, id_type: 'SourceGGP' });
     if (region) params.set('id_region', region);
+    // `from` only shapes the breadcrumb ("customers" = reached from the list).
+    if (from) params.set('from', from);
     const url = `${CustomerAccountPage.PATH}?${params.toString()}`;
     this.openedCustomerId = id;
     this.openedRegion = region;
