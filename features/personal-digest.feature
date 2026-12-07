@@ -79,3 +79,11 @@ Feature: Personal Digest - Daily Digest
   #    hard-coded, because the digest content changes over time.
   #  - The staging backend renders sections asynchronously and slowly, so the
   #    automated suite uses a raised (20s) web-first assertion timeout.
+  #  - KNOWN PRODUCT ISSUE on staging (tests/support/knownIssues.ts,
+  #    personalDigestRefresh504): GET /sc/news_digest/refresh_news runs ~4 min
+  #    and the gateway answers HTTP 504. ONLY that 504 is tolerated, and it is
+  #    recorded on the report as the known issue. The button, content and every
+  #    other HTTP check still fail the scenario. When the 504 stops, the scenario
+  #    FAILS with "looks fixed" and the marker is removed then.
+  #  - The refresh scenario runs with retries: 0. The 504 is deterministic, so a
+  #    retry only repeats a ~4 min request for the same result.

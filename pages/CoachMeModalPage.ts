@@ -135,6 +135,11 @@ export class CoachMeModalPage {
    * The suggested-question prompts offered for an opportunity, in render order.
    * These are the opportunity coaching prompts — they are the same set for
    * every opportunity, not customer-specific.
+   *
+   * Shared by coachMeFFA, coachMeOpportunities and both answer specs, so a
+   * change here applies to all four. Dec 2026: the app dropped the sixth prompt,
+   * "Can you help me draft a blue sheet for this opportunity?" (8 -> 7). The two
+   * prompts after it moved up from 7/8 to 6/7.
    */
   static readonly SUGGESTED_QUESTIONS = [
     'What are the client outcomes / deliverables from this opportunity?',
@@ -143,15 +148,15 @@ export class CoachMeModalPage {
     'How should I pitch this as a continuation of the roadmap we’ve developed for my client?',
     'How should I write an email to introduce this opportunity?',
     'What objections might the client raise and how should I respond?',
-    'Can you help me draft a blue sheet for this opportunity?',
     'How should I engage with Microsoft for this offer?',
     'What do I need to do to get Microsoft funding for this opportunity?',
   ];
 
   /**
    * The PREVIOUS opportunity prompt set, replaced wholesale by the app in
-   * Aug 2026 (7 prompts -> the 8 above; every one reworded). Kept only as a
-   * record of what the suite used to assert — nothing references it.
+   * Aug 2026 (7 prompts -> 8 new ones, every one reworded; one of those was
+   * later dropped, see above). Kept only as a record of what the suite used to
+   * assert — nothing references it.
    *
    *   Can you draft a Pursuit Plan for this opportunity?
    *   Can you draft Deal Plan discovery questions to qualify this opportunity?

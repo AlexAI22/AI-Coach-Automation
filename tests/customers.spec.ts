@@ -312,13 +312,22 @@ test.describe('Customer List (reused session)', () => {
           await expect(list.nameOf(row)).toHaveText(customer.name);
           await expect(list.customerIdOf(row)).toHaveText(`Customer ID: ${customer.id}`);
 
-          await expect(list.channelBadgesOf(row)).toHaveText(customer.channels);
+          // Labelled per cell so a failure names the customer and the column.
+          // Dec 2026: the nightly once read Tunstall Healthcare licensingRevenue
+          // as £1.4M (expected £1.5M). A soft-check re-run the same day matched
+          // every cell, so DEMO_CUSTOMERS was left as is. If the money cells flip
+          // again, suspect the GBP conversion (see DEMO_CUSTOMERS) before
+          // the fixture.
+          const who = customer.name;
+          await expect(list.channelBadgesOf(row), `${who}: channels`).toHaveText(customer.channels);
 
-          await expect(list.cell(row, 'licensingRevenue')).toHaveText(customer.licensingRevenue);
-          await expect(list.cell(row, 'acr')).toHaveText(customer.acr);
-          await expect(list.cell(row, 'invoicedTotal')).toHaveText(customer.invoicedTotal);
+          await expect(list.cell(row, 'licensingRevenue'), `${who}: licensingRevenue`).toHaveText(
+            customer.licensingRevenue,
+          );
+          await expect(list.cell(row, 'acr'), `${who}: acr`).toHaveText(customer.acr);
+          await expect(list.cell(row, 'invoicedTotal'), `${who}: invoicedTotal`).toHaveText(customer.invoicedTotal);
 
-          await expect(list.accountTeamBadgesOf(row)).toHaveText(customer.accountTeam);
+          await expect(list.accountTeamBadgesOf(row), `${who}: accountTeam`).toHaveText(customer.accountTeam);
         });
       }
     },

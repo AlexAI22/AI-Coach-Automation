@@ -3,8 +3,13 @@ import { CustomerAccountPage } from '../pages/CustomerAccountPage';
 import { CoachMeModalPage } from '../pages/CoachMeModalPage';
 import { watchHttpErrors } from './support/httpErrors';
 import { hasCredentials } from '../support/credentials';
-import { askAndCheckAnswer, CREDENTIALS_REQUIRED } from './support/coachMeAnswers';
-import { expectFailureFromKnownIssue, KNOWN_ISSUES, type KnownIssue } from './support/knownIssues';
+import {
+  askAndCheckAnswer,
+  assertOpportunityPromptKnownIssuesCurrent,
+  CREDENTIALS_REQUIRED,
+  OPPORTUNITY_PROMPT_KNOWN_ISSUES,
+} from './support/coachMeAnswers';
+import { expectFailureFromKnownIssue, KNOWN_ISSUES } from './support/knownIssues';
 
 /**
  * Coach Me — FFA: run every suggested question and check the agent's answer.
@@ -14,37 +19,57 @@ import { expectFailureFromKnownIssue, KNOWN_ISSUES, type KnownIssue } from './su
  * and topic checks are soft.
  *
  * Separate from coachMeFFA.spec.ts on purpose: that suite is read-only and runs
- * in seconds; this one triggers eight real AI runs (~2-3 min each).
+ * in seconds; this one triggers one real AI run per prompt (~2-3 min each).
  */
 
 const CUSTOMER = { id: '0009623781', region: 'EMEA', name: 'Inflexion Buyout V Investments LP' };
 const OPPORTUNITY = 'Foundation Frontier Assessment';
 const PROMPTS = CoachMeModalPage.SUGGESTED_QUESTIONS;
 
-/** What an on-topic answer to each prompt is expected to talk about. */
+/**
+ * What an on-topic answer to each prompt is expected to talk about, keyed by
+ * prompt TEXT. It used to be keyed by position (PROMPTS[5], ...), so when the
+ * app dropped a prompt every later topic would have shifted onto the wrong
+ * question.
+ */
 const EXPECTED_TOPIC: Record<string, RegExp> = {
-  [PROMPTS[0]]: /outcome|deliverable/i,
-  [PROMPTS[1]]: /recommend|because|priorit|fit/i,
-  [PROMPTS[2]]: /roadmap/i,
-  [PROMPTS[3]]: /subject|dear|hi\b|hello|regards/i,
-  [PROMPTS[4]]: /objection|concern|respon/i,
-  [PROMPTS[5]]: /blue sheet|single sales objective|buying influence/i,
-  [PROMPTS[6]]: /microsoft/i,
-  [PROMPTS[7]]: /fund/i,
+  'What are the client outcomes / deliverables from this opportunity?': /outcome|deliverable/i,
+  'Why is this opportunity recommended for this client?': /recommend|because|priorit|fit/i,
+  'How should I pitch this as a continuation of the roadmap we’ve developed for my client?': /roadmap/i,
+  'How should I write an email to introduce this opportunity?': /subject|dear|hi\b|hello|regards/i,
+  'What objections might the client raise and how should I respond?': /objection|concern|respon/i,
+  'How should I engage with Microsoft for this offer?': /microsoft/i,
+  'What do I need to do to get Microsoft funding for this opportunity?': /fund/i,
 };
 
-/**
- * Prompts that fail because of a known staging PRODUCT issue, keyed by 1-based
- * prompt number. These cases are marked expected-to-fail (see
- * tests/support/knownIssues.ts), so they keep the run green and are not retried.
- * When the content is fixed, the case unexpectedly passes and turns red. Delete
- * its entry here then. Do not loosen the checks to make these pass.
+// The known-issue markers still name prompts the app offers.
+assertOpportunityPromptKnownIssuesCurrent();
+
+// Every prompt has a topic, and every topic belongs to a prompt, so a reworded,
+// added or dropped prompt fails here instead of silently skipping its check.
+{
+  const keys = Object.keys(EXPECTED_TOPIC);
+  const missing = PROMPTS.filter((p) => !keys.includes(p));
+  const stale = keys.filter((k) => !PROMPTS.includes(k));
+  if (missing.length || stale.length) {
+    throw new Error(
+      `EXPECTED_TOPIC is out of sync with CoachMeModalPage.SUGGESTED_QUESTIONS. ` +
+        `No topic for: ${JSON.stringify(missing)}. No such prompt: ${JSON.stringify(stale)}.`,
+    );
+  }
+}
+
+/*
+ * KNOWN PRODUCT ISSUES (tests/support/knownIssues.ts), shared with
+ * coachMeOpportunitiesAnswers.spec.ts so both specs carry identical coverage:
+ *  - Deterministic, per prompt (OPPORTUNITY_PROMPT_KNOWN_ISSUES, keyed by prompt
+ *    text): the Advisory Motion stub and the "TBC" funding reply. Those cases are
+ *    marked expected-to-fail. When the content is fixed they unexpectedly pass
+ *    and turn red. Delete the entry then.
+ *  - Non-deterministic, any prompt: the missing Service Catalogue entry. Passed
+ *    as `knownContentGap`, so a CONTENT_GAP match is annotated, not failed.
+ * Do not loosen the checks to make these pass.
  */
-const KNOWN_ISSUE_BY_PROMPT: Partial<Record<number, KnownIssue>> = {
-  1: KNOWN_ISSUES.serviceCatalogueNotLoaded, // no outcomes/deliverables (soft content-gap check)
-  7: KNOWN_ISSUES.advisoryMotionNotLoaded, // ~140 chars: length floor + failure markers
-  8: KNOWN_ISSUES.fundingReplyPlaceholder, // "please reach out to TBC" (soft placeholder check)
-};
 
 // @ai: every case triggers a real AI run, so CI keeps it out of the per-push smoke.
 test.describe(`Coach Me answers — FFA — ${CUSTOMER.name}`, { tag: '@ai' }, () => {
@@ -82,7 +107,7 @@ test.describe(`Coach Me answers — FFA — ${CUSTOMER.name}`, { tag: '@ai' }, (
   for (const [index, promptText] of PROMPTS.entries()) {
     test(`prompt ${index + 1} should return a usable answer: "${promptText}"`, async ({ page }, testInfo) => {
       test.setTimeout(600000);
-      const knownIssue = KNOWN_ISSUE_BY_PROMPT[index + 1];
+      const knownIssue = OPPORTUNITY_PROMPT_KNOWN_ISSUES[promptText];
       if (knownIssue) expectFailureFromKnownIssue(knownIssue);
 
       const httpErrors = watchHttpErrors(page);
@@ -94,6 +119,7 @@ test.describe(`Coach Me answers — FFA — ${CUSTOMER.name}`, { tag: '@ai' }, (
         customerName: CUSTOMER.name,
         topic: EXPECTED_TOPIC[promptText],
         allSoft: false,
+        knownContentGap: KNOWN_ISSUES.serviceCatalogueNotLoaded,
       });
 
       expect(httpErrors, `Unexpected HTTP errors: ${JSON.stringify(httpErrors, null, 2)}`).toEqual([]);

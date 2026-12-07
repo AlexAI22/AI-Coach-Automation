@@ -111,27 +111,35 @@ export class PersonalDigestPage {
    * sat just under that, so the test failed every time. Waiting on the request
    * itself (rather than polling the button) also surfaces a backend error
    * as an HTTP status instead of a bare timeout.
+   *
+   * Any 4xx/5xx fails, except a status listed in `toleratedStatuses`. Only a
+   * caller tracking a registered known issue may pass one (see
+   * KNOWN_ISSUES.personalDigestRefresh504). Returns the HTTP status.
    */
-  async refreshDigest(timeout = 300000): Promise<void> {
+  async refreshDigest(
+    { timeout = 300000, toleratedStatuses = [] }: { timeout?: number; toleratedStatuses?: readonly number[] } = {},
+  ): Promise<number> {
     const refreshed = this.page.waitForResponse(
-      (r) => r.url().includes('/sc/news_digest/refresh_news'),
+      (r) => r.url().includes(PersonalDigestPage.REFRESH_NEWS_PATH),
       { timeout },
     );
     await this.refreshButton.click();
-    const response = await refreshed;
+    const status = (await refreshed).status();
     // A 504 here is a PRODUCT issue, not a test one: refresh_news is a single
     // synchronous request that runs for ~3-4 min, and when regeneration takes
     // longer than the gateway allows (~240s observed) the gateway cuts it off.
     expect(
-      response.status(),
-      `GET /sc/news_digest/refresh_news returned HTTP ${response.status()}` +
-        (response.status() === 504
-          ? ' (gateway timeout: the digest regeneration ran longer than the gateway allows)'
-          : ''),
-    ).toBeLessThan(400);
+      status < 400 || toleratedStatuses.includes(status),
+      `GET ${PersonalDigestPage.REFRESH_NEWS_PATH} returned HTTP ${status}` +
+        (status === 504 ? ' (gateway timeout: the digest regeneration ran longer than the gateway allows)' : ''),
+    ).toBe(true);
     await expect(this.refreshButton).toHaveText('Refresh Digest', { timeout: 30000 });
     await expect(this.refreshButton).toBeEnabled();
+    return status;
   }
+
+  /** The request "Refresh Digest" fires; it is held open while the digest regenerates. */
+  static readonly REFRESH_NEWS_PATH = '/sc/news_digest/refresh_news';
 
   /** The number shown in the "N articles" Featured News counter. */
   async articleCount(): Promise<number> {

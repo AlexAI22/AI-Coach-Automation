@@ -3,7 +3,12 @@ import { CustomerAccountPage } from '../pages/CustomerAccountPage';
 import { CoachMeModalPage } from '../pages/CoachMeModalPage';
 import { watchHttpErrors } from './support/httpErrors';
 import { hasCredentials } from '../support/credentials';
-import { askAndCheckAnswer, CREDENTIALS_REQUIRED } from './support/coachMeAnswers';
+import {
+  askAndCheckAnswer,
+  assertOpportunityPromptKnownIssuesCurrent,
+  CREDENTIALS_REQUIRED,
+  OPPORTUNITY_PROMPT_KNOWN_ISSUES,
+} from './support/coachMeAnswers';
 import { expectFailureFromKnownIssue, KNOWN_ISSUES } from './support/knownIssues';
 
 /**
@@ -14,14 +19,17 @@ import { expectFailureFromKnownIssue, KNOWN_ISSUES } from './support/knownIssues
  * placeholder checks are soft.
  *
  * SEPARATE FROM coachMeOpportunities.spec.ts ON PURPOSE. That suite only checks
- * the prompts are displayed and runs in ~20s; this one triggers eight real AI
- * runs at roughly 2-3 minutes each, so a full pass takes 20+ minutes. Keeping
+ * the prompts are displayed and runs in ~20s; this one triggers one real AI
+ * run per prompt (seven) at roughly 2-3 minutes each, so a full pass takes 20+ minutes. Keeping
  * them apart means the cheap checks stay cheap.
  */
 
 const CUSTOMER = { id: '0009626222', region: 'EMEA', name: 'Ballyvesey Industries Ltd' };
 const OPPORTUNITY = 'Foundation Frontier Assessment';
 const PROMPTS = CoachMeModalPage.SUGGESTED_QUESTIONS;
+
+// The known-issue markers still name prompts the app offers.
+assertOpportunityPromptKnownIssuesCurrent();
 
 // DISABLED by default on request; opt in with `npm run test:opportunities:answers`
 // (sets RUN_OPPORTUNITIES=1). @ai: every case triggers a real AI run.
@@ -67,25 +75,27 @@ test.describe(`Coach Me answers — ${CUSTOMER.name} / ${OPPORTUNITY}`, { tag: '
   });
 
   /**
-   * KNOWN PRODUCT ISSUE — prompt 7, "How should I engage with Microsoft for this
-   * offer?". The app answers, in full:
+   * KNOWN PRODUCT ISSUES (tests/support/knownIssues.ts). Same coverage as
+   * coachMeFFAAnswers.spec.ts, from the same shared map:
+   *  - "How should I engage with Microsoft for this offer?" answers only a
+   *    ~140-char "Advisory Motion training content has not been loaded" stub
+   *    (trips MIN_ANSWER_LENGTH and FAILURE_MARKERS).
+   *  - "What do I need to do to get Microsoft funding...?" ends "please reach out
+   *    to TBC" (trips UNFILLED_PLACEHOLDER). This one used to be unmarked here.
+   * Both are marked EXPECTED TO FAIL; once fixed they unexpectedly pass and turn
+   * red. Remove the entry in OPPORTUNITY_PROMPT_KNOWN_ISSUES then.
+   *  - Any prompt may decline for a missing Service Catalogue entry. It is not
+   *    deterministic, so it is annotated per answer (`knownContentGap`).
    *
-   *   "Guidance for engaging with Microsoft for this offer is not yet available.
-   *    The required Advisory Motion training content has not been loaded."
-   *
-   * 140 characters, and it trips FAILURE_MARKERS. That is missing CONTENT on
-   * staging, not a test defect, so the case runs with the same assertions as
-   * every other prompt, but is marked EXPECTED TO FAIL (tests/support/knownIssues.ts).
-   * Once the content lands it unexpectedly passes and turns red. Remove the
-   * marker then.
-   *
-   * Do not "fix" it by lowering MIN_ANSWER_LENGTH or trimming FAILURE_MARKERS,
-   * which would hide the gap instead of reporting it.
+   * Do not "fix" these by lowering MIN_ANSWER_LENGTH or trimming FAILURE_MARKERS,
+   * CONTENT_GAP or UNFILLED_PLACEHOLDER, which would hide the gap instead of
+   * reporting it.
    */
   for (const [index, promptText] of PROMPTS.entries()) {
     test(`prompt ${index + 1} should return a usable answer: "${promptText}"`, async ({ page }, testInfo) => {
       test.setTimeout(600000); // a single answer has been observed to take ~2.5 min
-      if (index + 1 === 7) expectFailureFromKnownIssue(KNOWN_ISSUES.advisoryMotionNotLoaded);
+      const knownIssue = OPPORTUNITY_PROMPT_KNOWN_ISSUES[promptText];
+      if (knownIssue) expectFailureFromKnownIssue(knownIssue);
 
       const httpErrors = watchHttpErrors(page);
 
@@ -95,6 +105,7 @@ test.describe(`Coach Me answers — ${CUSTOMER.name} / ${OPPORTUNITY}`, { tag: '
         label: 'Opportunities',
         customerName: CUSTOMER.name,
         allSoft: false,
+        knownContentGap: KNOWN_ISSUES.serviceCatalogueNotLoaded,
       });
 
       expect(httpErrors, `Unexpected HTTP errors: ${JSON.stringify(httpErrors, null, 2)}`).toEqual([]);

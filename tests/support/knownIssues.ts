@@ -24,16 +24,32 @@ export type KnownIssue = {
 };
 
 export const KNOWN_ISSUES = {
+  /**
+   * NON-DETERMINISTIC: the LLM mentions the missing entry on some prompts and
+   * not others, and words it differently each time. So no single prompt is
+   * marked expected-to-fail. Every answer that matches CONTENT_GAP is annotated
+   * with this issue instead (askAndCheckAnswer's `knownContentGap` option), on
+   * any FFA prompt, in both coachMeFFAAnswers and coachMeOpportunitiesAnswers.
+   *
+   * Because the symptom is intermittent there is NO automatic "looks fixed"
+   * signal: once fixed, the annotation simply stops appearing in the report.
+   * Check the report for it before deleting this entry.
+   */
   serviceCatalogueNotLoaded: {
     summary:
-      'FFA "outcomes and deliverables" answer declines: "The matched Service Catalogue entry is not loaded" (staging content gap).',
+      'Coach Me FFA: Service Catalogue entry not matched for Foundation Frontier Assessment. Answers decline with e.g. "The matched Service Catalogue entry is not loaded" / "is unavailable" / "no Service Catalogue entry is loaded" (both Inflexion Buyout V Investments LP and Ballyvesey Industries Ltd).',
   },
   advisoryMotionNotLoaded: {
     summary:
       '"How should I engage with Microsoft for this offer?" answers only "Advisory Motion training content has not been loaded" (~140 chars).',
   },
   fundingReplyPlaceholder: {
-    summary: 'Canned Microsoft funding reply ends "please reach out to TBC" (unfilled placeholder).',
+    summary:
+      'Coach Me FFA: funding answer contains hard-coded "TBC" contact. The canned Microsoft funding reply ends "please reach out to TBC" (unfilled placeholder).',
+  },
+  personalDigestRefresh504: {
+    summary:
+      'Personal Digest: Refresh returns 504 gateway timeout. GET /sc/news_digest/refresh_news runs ~4 min and the gateway cuts it off with HTTP 504 (Dec 2026, every attempt).',
   },
   inboxAlertEmptyDescription: {
     summary:

@@ -6,7 +6,6 @@ import { expectInfoTooltip } from '../pages/infoTooltip';
 import { watchHttpErrors } from './support/httpErrors';
 import { KNOWN_ISSUES, expectKnownIssueStillPresent } from './support/knownIssues';
 import { hasCredentials } from '../support/credentials';
-import { CUSTOMER_LIST_VIEW_PATH } from '../support/routes';
 
 /**
  * Customer account page for Inflexion Buyout V Investments LP, reached the way
@@ -156,7 +155,7 @@ test.describe(`Customer account page: ${ACCOUNT.name} (reused session)`, () => {
       await expect(account.breadcrumb).toBeVisible();
       await expect(account.customersLink).toHaveText('Customers');
       // Reached from the Customer List, the breadcrumb leads back to it.
-      await expect(account.customersLink).toHaveAttribute('href', CUSTOMER_LIST_VIEW_PATH);
+      await expect(account.customersLink).toHaveAttribute('href', CustomerAccountPage.CUSTOMERS_PATH);
       await expect(account.breadcrumbCurrent).toHaveText(ACCOUNT.name);
 
       await expect(account.avatar).toHaveText(ACCOUNT.name.charAt(0));
@@ -531,7 +530,7 @@ test.describe(`Customer account page: ${ACCOUNT.name} (reused session)`, () => {
       await openAccount(page);
 
       await account.customersLink.click();
-      await page.waitForURL((u) => u.pathname.replace(/\/$/, '') === CUSTOMER_LIST_VIEW_PATH);
+      await page.waitForURL((u) => u.pathname.replace(/\/$/, '') === CustomerAccountPage.CUSTOMERS_PATH);
       await list.waitUntilReady();
       await expect(list.heading).toHaveText(CustomerListPage.TITLE);
       await expect(list.customerListViewLink).toHaveAttribute('aria-current', 'page');
