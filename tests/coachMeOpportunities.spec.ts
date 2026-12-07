@@ -32,6 +32,9 @@ const EXPECTED_PROMPTS = CoachMeModalPage.SUGGESTED_QUESTIONS;
 // ~12s). Only the AI-answers counterpart, coachMeOpportunitiesAnswers.spec.ts,
 // is still gated behind RUN_OPPORTUNITIES.
 test.describe(`Coach Me prompts — ${CUSTOMER.name} / ${OPPORTUNITY}`, () => {
+  // DISABLED (Dec 2026): Coach Me on Opportunities is hidden in the product for
+  // now. Delete this line to re-enable the whole block.
+  test.skip(true, 'Coach Me on Opportunities is hidden in the product for now');
   test.describe.configure({ mode: 'serial' });
 
   let account: CustomerAccountPage;

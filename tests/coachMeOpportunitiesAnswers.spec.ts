@@ -26,6 +26,9 @@ const PROMPTS = CoachMeModalPage.SUGGESTED_QUESTIONS;
 // DISABLED by default on request; opt in with `npm run test:opportunities:answers`
 // (sets RUN_OPPORTUNITIES=1). @ai: every case triggers a real AI run.
 test.describe(`Coach Me answers — ${CUSTOMER.name} / ${OPPORTUNITY}`, { tag: '@ai' }, () => {
+  // DISABLED (Dec 2026): Coach Me on Opportunities is hidden in the product for
+  // now, so this overrides RUN_OPPORTUNITIES too. Delete this line to re-enable.
+  test.skip(true, 'Coach Me on Opportunities is hidden in the product for now');
   test.skip(!process.env.RUN_OPPORTUNITIES, 'Disabled by default; run with npm run test:opportunities:answers');
   // Default (not serial): each prompt is independent, so one failing prompt must
   // not hide the ones after it. Under serial, a single content gap on prompt 7
