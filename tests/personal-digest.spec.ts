@@ -1,7 +1,8 @@
 import { test, expect } from './support/fixtures';
 import { PersonalDigestPage } from '../pages/PersonalDigestPage';
-import { watchHttpErrors } from './support/httpErrors';
+import { watchHttpErrors, type HttpError } from './support/httpErrors';
 import { hasCredentials } from '../support/credentials';
+import { expectKnownIssueStillPresent, KNOWN_ISSUES } from './support/knownIssues';
 
 /**
  * Personal Digest → Daily Digest (https://.../personal-digest/daily-digest).
@@ -124,24 +125,46 @@ test.describe('Personal Digest — Daily Digest (reused session)', () => {
     await expect(digest.newsSection).toBeVisible();
   });
 
-  // @ai: Refresh regenerates the digest server-side (~3 min on staging), so it
-  // stays out of the per-push smoke and runs in the nightly suite.
-  test('should refresh the digest without HTTP errors', { tag: '@ai' }, async ({ page }) => {
-    test.setTimeout(360000); // the regeneration alone takes ~186s on staging
-    const httpErrors = watchHttpErrors(page);
+  /*
+   * KNOWN PRODUCT ISSUE on staging (KNOWN_ISSUES.personalDigestRefresh504):
+   * GET /sc/news_digest/refresh_news runs ~4 min and the gateway answers 504.
+   * ONLY that exact 504 is tolerated, and it is collected rather than hidden.
+   * The test is NOT marked test.fail() as a whole, because that would also hide
+   * a regression in the button state or the digest content. Every other HTTP
+   * error and check still fails the test. Once the backend is fixed, the 504
+   * stops appearing and the test FAILS with "looks fixed". Remove the marker
+   * then.
+   *
+   * retries: 0 for this test only. The 504 is deterministic, so a retry just
+   * repeats a ~4 min request for the same result.
+   */
+  test.describe('refresh', () => {
+    test.describe.configure({ retries: 0 });
 
-    await digest.dismissWelcomeDialog();
-    await expect(digest.refreshButton).toHaveText('Refresh Digest');
-    await expect(digest.refreshButton).toBeEnabled();
+    // @ai: Refresh regenerates the digest server-side (~3 min on staging), so it
+    // stays out of the per-push smoke and runs in the nightly suite.
+    test('should refresh the digest without HTTP errors', { tag: '@ai' }, async ({ page }) => {
+      test.setTimeout(360000); // the regeneration alone takes ~186s on staging
+      const knownRefresh504s: HttpError[] = [];
+      const httpErrors = watchHttpErrors(page, {
+        allow: (status, url) => status === 504 && url.includes(PersonalDigestPage.REFRESH_NEWS_PATH),
+        onAllowed: (err) => knownRefresh504s.push(err),
+      });
 
-    // Clicks, waits for the refresh_news request to answer, and checks the
-    // button returns to "Refresh Digest" (enabled).
-    await digest.refreshDigest();
+      await digest.dismissWelcomeDialog();
+      await expect(digest.refreshButton).toHaveText('Refresh Digest');
+      await expect(digest.refreshButton).toBeEnabled();
 
-    // Content is still present after the refresh.
-    await expect(digest.newsSection).toBeVisible();
-    await expect(digest.newsItems.first()).toBeVisible();
+      // Clicks, waits for the refresh_news request to answer, and checks the
+      // button returns to "Refresh Digest" (enabled).
+      await digest.refreshDigest({ toleratedStatuses: [504] });
 
-    expect(httpErrors, `Unexpected HTTP errors: ${JSON.stringify(httpErrors, null, 2)}`).toEqual([]);
+      // Content is still present after the refresh.
+      await expect(digest.newsSection).toBeVisible();
+      await expect(digest.newsItems.first()).toBeVisible();
+
+      expect(httpErrors, `Unexpected HTTP errors: ${JSON.stringify(httpErrors, null, 2)}`).toEqual([]);
+      expectKnownIssueStillPresent(KNOWN_ISSUES.personalDigestRefresh504, knownRefresh504s.length > 0);
+    });
   });
 });

@@ -22,6 +22,12 @@
 #    on CI while passing locally; a count of 0 for "2E2" most likely means the
 #    CI account (AICOACH_EMAIL secret) cannot see that customer, and the
 #    failure message says so.
+#  - REAL-CUSTOMER SEARCH IS SLOW AND UNEVEN. Measured against staging (Nov
+#    2026), the same query on four fresh page loads took 3s, 22s, 10s and 25s,
+#    so the default 20s wait sat inside that spread and the first search
+#    flaked. Every search result is therefore awaited for up to 60s, and the
+#    three-search "Filter out non-matching customers" scenario is allowed 4
+#    minutes in total.
 #  - A ROW COUNT OF ZERO IS AMBIGUOUS. While a list or search request is in
 #    flight the rows are replaced by SkeletonRow placeholders, a DIFFERENT
 #    component, so "no rows" also means "still loading". Scenarios asserting an
@@ -56,11 +62,14 @@ Feature: Customer Value Portal
     Then the customer table header should be visible
     And it should show the "Customer" column
     And it should show the "Channel" column
-    And it should show the "Success Motion" column
     And it should show the "MS L12M Licensing Revenue" column
     And it should show the "MS L12M ACR" column
     And it should show the "L12M Invoiced Total" column
     And it should show the "Account Team" column
+
+  # Note: the column list is shared with the Customer List view
+  # (CustomerListPage.COLUMNS, also asserted by customers.feature TC-CL-07).
+  # The "Success Motion" column was removed from the app in Dec 2026.
 
   Scenario: List customers and match the "Showing X of Y" count
     Given I dismiss the "Welcome to AI Coach" modal if it is shown
@@ -185,21 +194,27 @@ Feature: Customer Value Portal - Account detail
     Then the page URL should match "/customer-value-portal/customer?id=<digits>"
     And the account heading should show the clicked customer's name
     And the account should show a "GGP ID:" or "Customer ID:" value
-    And the "Customers" breadcrumb should link to "/customer-value-portal"
+    And the "Customers" breadcrumb should link to "/customer-value-portal/customers"
 
-  Scenario: Navigate back to the portal via the breadcrumb
+  Scenario: Navigate back to the customer list via the breadcrumb
     Given I open the Customer Value Portal with Demo Mode customers loaded
     And I click the first customer row
     When I click the "Customers" breadcrumb
-    Then the page URL should match "/customer-value-portal"
+    Then the page URL should match "/customer-value-portal/customers"
     And the "Microsoft Customer Insights" heading should be visible
+
+  # Note: the breadcrumb used to lead to the bare "/customer-value-portal". Since
+  # Dec 2026 it leads to the Customer List view ("/customer-value-portal/customers"),
+  # whether the account page was opened from the list or by a deep link. Same
+  # target as customerAccount.feature TC-CA-02 / TC-CA-15
+  # (CustomerAccountPage.CUSTOMERS_PATH).
 
   Scenario Outline: Show the account header for <customer>
     Given I open the account page for "<customer>"
     Then the page URL should contain the customer id
     And the account heading should read "<customer>"
     And the account should show a "GGP ID:" or "Customer ID:" value
-    And the "Customers" breadcrumb should link to "/customer-value-portal"
+    And the "Customers" breadcrumb should link to "/customer-value-portal/customers"
 
     Examples:
       | customer                          |
@@ -239,7 +254,16 @@ Feature: Customer Value Portal - Account detail
 
   Scenario Outline: Show the account tab strip for <customer>
     Given I open the account page for "<customer>"
-    Then the tabs "Expansion Plan", "Opportunities", "Account Roadmap", "Microsoft Deep Dive", "FFA" and "Submission Tracker" should be visible
+    Then these tabs should be visible:
+      | Expansion Plan           |
+      | Opportunities            |
+      | Account Roadmap          |
+      | Renewal Management       |
+      | Microsoft Deep Dive      |
+      | Microsoft Success Motion |
+      | FFA                      |
+      | Submission Tracker       |
+      | Campaign Announcements   |
     And exactly one tab should be active by default
 
     Examples:

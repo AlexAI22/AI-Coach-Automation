@@ -6,16 +6,16 @@
 # maps onto a test case, so the counts here match `--list`.
 #
 #   Feature                  Spec                                        Cases  AI runs
-#   FFA prompts              tests/coachMeFFA.spec.ts                       20        0
-#   FFA answers              tests/coachMeFFAAnswers.spec.ts                 8        8
+#   FFA prompts              tests/coachMeFFA.spec.ts                       19        0
+#   FFA answers              tests/coachMeFFAAnswers.spec.ts                 7        7
 #   Expansion Plan prompts   tests/expansionPlanCoachMe.spec.ts             12        0
 #   Expansion Plan answers   tests/expansionPlanCoachMeAnswers.spec.ts       1        4
 #   Account Roadmap prompts  tests/accountRoadmapCoachMe.spec.ts            21        0
 #   Account Roadmap answers  tests/accountRoadmapCoachMeAnswers.spec.ts      1        8
-#                                                                  total    63       20
+#                                                                  total    61       19
 #
-#   Opportunities prompts            tests/coachMeOpportunities.spec.ts        (runs by default)
-#   @disabled  Opportunities answers  tests/coachMeOpportunitiesAnswers.spec.ts (opt-in: RUN_OPPORTUNITIES=1)
+#   @disabled  Opportunities prompts  tests/coachMeOpportunities.spec.ts        15 cases, all skipped
+#   @disabled  Opportunities answers  tests/coachMeOpportunitiesAnswers.spec.ts  7 cases, all skipped
 #
 # The "prompts" features check TEXT ONLY and click no prompt, so they trigger
 # no AI run. The "answers" features trigger real AI runs, which is why they are
@@ -24,13 +24,15 @@
 # replaces the worker - and relaunches the browser - after every failed test,
 # so one-test-per-prompt reopened the browser whenever a prompt failed.
 #
-# The Opportunities prompts suite was re-enabled in Nov 2026 (all 16 cases pass
-# against staging). The Opportunities answers suite stays opt-in behind
-# RUN_OPPORTUNITIES (npm run test:opportunities:answers).
+# BOTH Opportunities suites are DISABLED (Dec 2026): Coach Me on Opportunities
+# is hidden in the product for now, so each spec starts with an unconditional
+# test.skip(). For the answers suite that also overrides RUN_OPPORTUNITIES
+# (npm run test:opportunities:answers), which used to opt it in. Delete the
+# skip line in each spec to re-enable it.
 # The FFA tab moved within the account tab strip (Oct 2026); the specs select
 # it by name, so its position does not matter.
-# NOTE: the npm scripts test:coach-me:answers and :everything include the
-# Opportunities answers spec, which skips unless RUN_OPPORTUNITIES is set.
+# NOTE: the npm scripts test:coach-me, :all, :answers and :everything still
+# include the Opportunities specs; their cases are reported as skipped.
 #
 # ----------------------------------------------------------------------------
 # Preconditions shared by EVERY scenario
@@ -50,8 +52,8 @@
 #    takes the region as its second argument.
 #  - All active scenarios run against customer "Inflexion Buyout V Investments
 #    LP" (GGP ID 0009623781, region EMEA). The disabled Opportunities suites
-#    still target the Demo Mode customer "Ballyvesey Industries Ltd"
-#    (0009626222).
+#    target the Demo Mode customer "Ballyvesey Industries Ltd" (GGP ID
+#    0009626222, region EMEA).
 #
 # ----------------------------------------------------------------------------
 # Cross-cutting behaviour, verified against staging
@@ -59,12 +61,14 @@
 #  1. THREE Coach Me modal variants exist and every one differs:
 #
 #       Section                Modal title                  Prompts  Context banner  Buttons
-#       FFA / Opportunities    "AI Coach — <opportunity>"         8  yes             1 per card
+#       FFA / Opportunities    "AI Coach — <opportunity>"         7  yes             1 per card
 #       Expansion Plan         "Expansion Coach — <plan>"         4  no              1 per card
 #       Account Roadmap        "Account Roadmap Coach"            8  no              1 for the tab
 #
 #     The FFA tab's "Foundation Frontier Assessment" card opens the same AI
-#     Coach modal, with the same 8-prompt set, as the Opportunities tab did.
+#     Coach modal, with the same prompt set (7 since Dec 2026, when the "blue
+#     sheet" prompt was dropped), as the Opportunities tab did before it lost
+#     its Coach Me buttons (Nov 2026).
 #     Account Roadmap is the only title with no trailing subject. The sets share
 #     no prompt text, so a negative check asserting one set against another
 #     modal fails on text even where the counts coincide.
@@ -126,7 +130,7 @@
 
 
 # ----------------------------------------------------------------------------
-# tests/coachMeFFA.spec.ts — 20 cases. Prompt and modal text only; no prompt is clicked.
+# tests/coachMeFFA.spec.ts — 19 cases. Prompt and modal text only; no prompt is clicked.
 # ----------------------------------------------------------------------------
 Feature: Coach Me - FFA suggested question prompts
   As an authenticated AI Coach user
@@ -152,8 +156,8 @@ Feature: Coach Me - FFA suggested question prompts
     And it should show the "Suggested Questions" header
     And the header should be an expanded disclosure control
 
-  Scenario: Display exactly eight suggested question prompts
-    Then exactly 8 suggested question prompts should be displayed
+  Scenario: Display exactly seven suggested question prompts
+    Then exactly 7 suggested question prompts should be displayed
 
   Scenario: Display every suggested question prompt verbatim and in order
     Then the suggested question prompts should read, in order:
@@ -163,9 +167,8 @@ Feature: Coach Me - FFA suggested question prompts
       | 3 | How should I pitch this as a continuation of the roadmap we’ve developed for my client? |
       | 4 | How should I write an email to introduce this opportunity?                              |
       | 5 | What objections might the client raise and how should I respond?                        |
-      | 6 | Can you help me draft a blue sheet for this opportunity?                                |
-      | 7 | How should I engage with Microsoft for this offer?                                      |
-      | 8 | What do I need to do to get Microsoft funding for this opportunity?                     |
+      | 6 | How should I engage with Microsoft for this offer?                                      |
+      | 7 | What do I need to do to get Microsoft funding for this opportunity?                     |
 
   Scenario Outline: Display prompt <n>: "<prompt>"
     Then the prompt "<prompt>" should be displayed
@@ -178,9 +181,8 @@ Feature: Coach Me - FFA suggested question prompts
       | 3 | How should I pitch this as a continuation of the roadmap we’ve developed for my client? |
       | 4 | How should I write an email to introduce this opportunity?                              |
       | 5 | What objections might the client raise and how should I respond?                        |
-      | 6 | Can you help me draft a blue sheet for this opportunity?                                |
-      | 7 | How should I engage with Microsoft for this offer?                                      |
-      | 8 | What do I need to do to get Microsoft funding for this opportunity?                     |
+      | 6 | How should I engage with Microsoft for this offer?                                      |
+      | 7 | What do I need to do to get Microsoft funding for this opportunity?                     |
 
   Scenario: Render no empty and no duplicate prompts
     Then no suggested question prompt should be blank
@@ -221,12 +223,12 @@ Feature: Coach Me - FFA suggested question prompts
     When I collapse the whole panel via the "Hide" toggle
     Then the Suggested Questions panel should no longer be shown
     When I restore it via the same toggle, which now reads "Show"
-    Then all 8 prompts should be displayed again, verbatim and in order
+    Then all 7 prompts should be displayed again, verbatim and in order
 
   Scenario: Display the same prompts after the modal is closed and reopened
     When I close the modal
     And I click "Coach Me" on the "Foundation Frontier Assessment" card again
-    Then all 8 prompts should be displayed again, verbatim and in order
+    Then all 7 prompts should be displayed again, verbatim and in order
 
   # Notes:
   #  - The cases run serially against ONE modal opened by the first scenario, so
@@ -236,7 +238,7 @@ Feature: Coach Me - FFA suggested question prompts
 
 
 # ----------------------------------------------------------------------------
-# tests/coachMeFFAAnswers.spec.ts — 8 cases (8 AI runs), one per prompt.
+# tests/coachMeFFAAnswers.spec.ts — 7 cases (7 AI runs), one per prompt.
 # ----------------------------------------------------------------------------
 Feature: Coach Me - FFA answers
   As an authenticated AI Coach user
@@ -273,23 +275,26 @@ Feature: Coach Me - FFA answers
       | 3 | How should I pitch this as a continuation of the roadmap we’ve developed for my client? | roadmap                                              |
       | 4 | How should I write an email to introduce this opportunity?                              | subject, dear, hi, hello, regards                    |
       | 5 | What objections might the client raise and how should I respond?                        | objection, concern, respon                           |
-      | 6 | Can you help me draft a blue sheet for this opportunity?                                | blue sheet, single sales objective, buying influence |
-      | 7 | How should I engage with Microsoft for this offer?                                      | microsoft                                            |
-      | 8 | What do I need to do to get Microsoft funding for this opportunity?                     | fund                                                 |
+      | 6 | How should I engage with Microsoft for this offer?                                      | microsoft                                            |
+      | 7 | What do I need to do to get Microsoft funding for this opportunity?                     | fund                                                 |
 
   # Notes:
   #  - Runs in default (not serial) mode so one failing prompt cannot skip the
   #    prompts after it; the setup reopens the modal if a failed case closed it.
-  #  - KNOWN PRODUCT ISSUES on staging. These cases are marked EXPECTED TO FAIL
-  #    (tests/support/knownIssues.ts), so they keep the run green and are not
-  #    retried. Once the content is fixed they pass unexpectedly and turn red,
-  #    and the marker is removed then. Do NOT loosen the checks to make them pass:
-  #      prompt 1  the Service Catalogue entry is not loaded, so no outcomes or
-  #                deliverables are listed (soft content-gap check)
-  #      prompt 7  "Advisory Motion training content has not been loaded"
+  #  - KNOWN PRODUCT ISSUES on staging (tests/support/knownIssues.ts). Same
+  #    coverage as the Opportunities answers suite. Do NOT loosen the checks to
+  #    make them pass:
+  #      prompt 6  "Advisory Motion training content has not been loaded"
   #                (~140 chars: fails the length floor and the failure markers)
-  #      prompt 8  the canned funding reply ends "please reach out to TBC"
+  #      prompt 7  the canned funding reply ends "please reach out to TBC"
   #                (soft placeholder check)
+  #    These two are marked EXPECTED TO FAIL, so they keep the run green and are
+  #    not retried. Once fixed they pass unexpectedly and turn red, and the
+  #    marker is removed then.
+  #      any prompt  "Service Catalogue entry not loaded / unavailable" (soft
+  #                content-gap check). The wording and the prompt vary from run
+  #                to run, so a match is annotated as the known issue on the
+  #                report instead of failing. No prompt is marked expected to fail.
 
 
 # ----------------------------------------------------------------------------
@@ -404,9 +409,10 @@ Feature: Coach Me - Expansion Plan answers
     And I open the "Expansion Plan" tab and wait for the plan list
 
   Scenario: Every suggested question should return a usable answer
-    Given exactly one expansion plan titled "Copilot-Powered Productivity & AI Adoption Program" is listed
-    When I click its "Coach Me" button
-    Then the modal title should read "Expansion Coach — Copilot-Powered Productivity & AI Adoption Program"
+    Given at least one expansion plan is listed
+    And I note the title of the first listed plan
+    When I click the first plan's "Coach Me" button
+    Then the modal title should read "Expansion Coach — <that plan's title>"
 
     # The steps below run once per prompt in the Examples table, as one report
     # step each ("Q<n>: <prompt>"), inside the same test and browser session.
@@ -438,18 +444,14 @@ Feature: Coach Me - Expansion Plan answers
       | 4 | What objections might the client raise and how best should I respond? | objection, concern, respon                  |
 
   # Notes:
-  #  - Only this one plan is exercised: the four prompts are identical on every
-  #    plan, and the prompt text of all plans is covered by the prompts spec.
-  #    If the plan is regenerated under a new name the case fails with a message
-  #    saying to update PLAN_TITLE.
-  #  - KNOWN PRODUCT ISSUE on staging: each new Expansion Coach session (on open
-  #    and after "Clear chat") requests
-  #    GET /csm/coach-sessions/expansion_coach/<sessionId>/materials, which
-  #    returns 404. The FFA coach's equivalent call succeeds, so an empty session
-  #    should return an empty list, not 404. ONLY that exact 404 is tolerated and
-  #    recorded as a "known issue" annotation; any other HTTP error and every
-  #    answer check still fail the case. Once the 404 stops appearing, the case
-  #    fails with "looks fixed" and the marker is removed.
+  #  - Only the FIRST listed plan is exercised: the four prompts are identical
+  #    on every plan, and the prompt text of all plans is covered by the prompts
+  #    spec. Plans are AI-generated and get regenerated under new titles, so no
+  #    title is hard-coded; it is read at runtime and recorded on the report as
+  #    an "expansion plan" annotation.
+  #  - ANY HTTP 4xx/5xx from the app during the run fails the case. The
+  #    Expansion Coach "materials" 404 that used to be tolerated as a known
+  #    issue is fixed on staging (Dec 2026), so it is no longer allowed.
 
 
 # ----------------------------------------------------------------------------
@@ -633,16 +635,20 @@ Feature: Coach Me - Account Roadmap answers
 
 
 # ============================================================================
-# OPPORTUNITIES SUITES — tests/coachMeOpportunities.spec.ts runs by default
-# (re-enabled Nov 2026); tests/coachMeOpportunitiesAnswers.spec.ts is opt-in
-# behind RUN_OPPORTUNITIES. They still target the Demo Mode customer
-# "Ballyvesey Industries Ltd" (GGP ID 0009626222) and the "Opportunities" tab;
-# the same modal and prompt set is now covered through the FFA tab above.
+# OPPORTUNITIES SUITES — BOTH DISABLED (Dec 2026): Coach Me on Opportunities is
+# hidden in the product for now, so tests/coachMeOpportunities.spec.ts and
+# tests/coachMeOpportunitiesAnswers.spec.ts skip every case unconditionally.
+# They target the Demo Mode customer "Ballyvesey Industries Ltd" (GGP ID
+# 0009626222, region EMEA). The Opportunities tab lost its Coach Me buttons in
+# the Nov 2026 redesign, so both suites open the AI Coach modal from the
+# "Foundation Frontier Assessment" card on the FFA tab, the same entry point
+# as the FFA suites above.
 # ============================================================================
 
 # ----------------------------------------------------------------------------
-# tests/coachMeOpportunities.spec.ts — 16 cases, runs by default.
+# tests/coachMeOpportunities.spec.ts — 15 cases, DISABLED (all skipped).
 # ----------------------------------------------------------------------------
+@disabled
 Feature: Coach Me - Opportunities suggested question prompts
   As an authenticated AI Coach user
   I want the AI Coach modal to offer a fixed set of coaching questions for an opportunity
@@ -650,12 +656,12 @@ Feature: Coach Me - Opportunities suggested question prompts
 
   Background:
     Given I have an authenticated AI Coach session
-    And I open the account page for customer "Ballyvesey Industries Ltd" with GGP ID "0009626222"
-    And I open the "Opportunities" tab
+    And I open the account page for customer "Ballyvesey Industries Ltd" with GGP ID "0009626222" in region "EMEA"
+    And I open the "FFA" tab
 
   Scenario: Open the AI Coach modal from an opportunity's Coach Me button
-    Given the "Foundation Frontier Assessment" opportunity is listed
-    And it shows a "Coach Me" button
+    Given the "Foundation Frontier Assessment" card is visible
+    And its "Coach Me" button is enabled
     When I click its "Coach Me" button
     Then the AI Coach modal should open
     And the modal title should read "AI Coach — Foundation Frontier Assessment"
@@ -665,28 +671,27 @@ Feature: Coach Me - Opportunities suggested question prompts
   Scenario: Display the Suggested Questions panel with its header
     Then the "Suggested Questions" panel should be visible
     And it should show the "Suggested Questions" header
-    And the header should be a disclosure control that collapses the prompt list
+    And the disclosure header that collapses the prompt list should be visible
 
-  Scenario: Display exactly eight suggested question prompts
-    Then exactly 8 suggested question prompts should be displayed
+  Scenario: Display exactly seven suggested question prompts
+    Then exactly 7 suggested question prompts should be displayed
 
   Scenario: Display every suggested question prompt verbatim and in order
     Then the suggested question prompts should match the FFA set above, verbatim and in order
 
-  Scenario Outline: Display the suggested question prompt "<prompt>"
+  Scenario Outline: Display prompt <n>: "<prompt>"
     Then the prompt "<prompt>" should be displayed
     And the prompt "<prompt>" should be enabled
 
     Examples:
-      | prompt                                                                                  |
-      | What are the client outcomes / deliverables from this opportunity?                      |
-      | Why is this opportunity recommended for this client?                                    |
-      | How should I pitch this as a continuation of the roadmap we’ve developed for my client? |
-      | How should I write an email to introduce this opportunity?                              |
-      | What objections might the client raise and how should I respond?                        |
-      | Can you help me draft a blue sheet for this opportunity?                                |
-      | How should I engage with Microsoft for this offer?                                      |
-      | What do I need to do to get Microsoft funding for this opportunity?                     |
+      | n | prompt                                                                                  |
+      | 1 | What are the client outcomes / deliverables from this opportunity?                      |
+      | 2 | Why is this opportunity recommended for this client?                                    |
+      | 3 | How should I pitch this as a continuation of the roadmap we’ve developed for my client? |
+      | 4 | How should I write an email to introduce this opportunity?                              |
+      | 5 | What objections might the client raise and how should I respond?                        |
+      | 6 | How should I engage with Microsoft for this offer?                                      |
+      | 7 | What do I need to do to get Microsoft funding for this opportunity?                     |
 
   Scenario: Render no empty and no duplicate prompts
     Then no suggested question prompt should be blank
@@ -694,27 +699,29 @@ Feature: Coach Me - Opportunities suggested question prompts
 
   Scenario: Offer a custom question box alongside the suggested prompts
     Then the "Ask a custom question:" input should be visible
+    And the question field should be visible
     And the "Ask" button should be disabled while the input is empty
 
   Scenario: Hide the prompts when the panel is collapsed and restore them when reopened
     When I collapse the whole panel via the "Hide" toggle
     Then the Suggested Questions panel should no longer be shown
     When I restore it via the same toggle, which now reads "Show"
-    Then all 8 prompts should be displayed again, verbatim and in order
+    Then all 7 prompts should be displayed again, verbatim and in order
 
   Scenario: Display the same prompts after the modal is closed and reopened
     When I close the modal
-    And I click "Coach Me" on the "Foundation Frontier Assessment" opportunity again
-    Then all 8 prompts should be displayed again, verbatim and in order
+    And I click "Coach Me" on the "Foundation Frontier Assessment" card again
+    Then all 7 prompts should be displayed again, verbatim and in order
 
   # Notes:
-  #  - The tab strip carries both "Opportunities" and "Opportunities (new)", so
-  #    the tab locator matches EXACTLY or every tab click hits a strict-mode
-  #    violation.
+  #  - The cases run serially against ONE modal opened by the first scenario, so
+  #    the two state-changing scenarios are deliberately last.
+  #  - To re-enable, delete the test.skip(true, ...) line at the top of the
+  #    describe block in tests/coachMeOpportunities.spec.ts.
 
 
 # ----------------------------------------------------------------------------
-# tests/coachMeOpportunitiesAnswers.spec.ts — OPT-IN via RUN_OPPORTUNITIES (8 cases / 8 AI runs).
+# tests/coachMeOpportunitiesAnswers.spec.ts — 7 cases (7 AI runs), DISABLED (all skipped).
 # ----------------------------------------------------------------------------
 @disabled
 Feature: Coach Me - Opportunities answers
@@ -724,40 +731,46 @@ Feature: Coach Me - Opportunities answers
 
   Background:
     Given I have an authenticated AI Coach session
-    And I open the account page for customer "Ballyvesey Industries Ltd" with GGP ID "0009626222"
-    And I open the "Opportunities" tab
-    And the AI Coach modal is open for "Foundation Frontier Assessment"
+    And I open the account page for customer "Ballyvesey Industries Ltd" with GGP ID "0009626222" in region "EMEA"
+    And the AI Coach modal is open for the "Foundation Frontier Assessment" card on the "FFA" tab, reopening it if a previous case left it closed
 
-  Scenario Outline: Run the suggested question "<prompt>" and check its answer
+  Scenario Outline: Prompt <n> should return a usable answer: "<prompt>"
     Given the conversation is empty, clearing any leftover one first
-    When I click the prompt "<prompt>"
-    Then the custom question input should contain that prompt verbatim
-    And the "Ask" button should become enabled
-    But no question should have been sent yet
-    When I press the "Ask" button
-    Then the question "<prompt>" should be echoed into the conversation verbatim
+    When I click the prompt "<prompt>", retrying until the custom question input contains it verbatim
+    And I press the "Ask" button
+    Then exactly one question should be in the conversation
+    And it should read "<prompt>" verbatim
     And the custom question input should be cleared
     And exactly one assistant answer should be returned
     And the answer should be longer than 200 characters
     And the answer should not contain a failure marker
+    And, as soft checks, the answer should not report missing source content
+    And it should not contain an unfilled placeholder
     When I wait 3 seconds
     And I press "Clear chat"
-    Then the conversation should be empty again
+    Then the hint "Ask a question or choose a suggested prompt below to get started." should be shown again
     And no HTTP 4xx or 5xx errors should have occurred during the run
 
     Examples:
-      | prompt                                                                                  |
-      | What are the client outcomes / deliverables from this opportunity?                      |
-      | Why is this opportunity recommended for this client?                                    |
-      | How should I pitch this as a continuation of the roadmap we’ve developed for my client? |
-      | How should I write an email to introduce this opportunity?                              |
-      | What objections might the client raise and how should I respond?                        |
-      | Can you help me draft a blue sheet for this opportunity?                                |
-      | How should I engage with Microsoft for this offer?                                      |
-      | What do I need to do to get Microsoft funding for this opportunity?                     |
+      | n | prompt                                                                                  |
+      | 1 | What are the client outcomes / deliverables from this opportunity?                      |
+      | 2 | Why is this opportunity recommended for this client?                                    |
+      | 3 | How should I pitch this as a continuation of the roadmap we’ve developed for my client? |
+      | 4 | How should I write an email to introduce this opportunity?                              |
+      | 5 | What objections might the client raise and how should I respond?                        |
+      | 6 | How should I engage with Microsoft for this offer?                                      |
+      | 7 | What do I need to do to get Microsoft funding for this opportunity?                     |
 
   # Notes:
-  #  - Known issue when last enabled: prompt 7 answered "Guidance for engaging
-  #    with Microsoft for this offer is not yet available. The required Advisory
-  #    Motion training content has not been loaded." - the same staging content
-  #    gap the FFA answers suite reports.
+  #  - Unlike the FFA answers suite, there is no topic check here.
+  #  - Runs in default (not serial) mode so one failing prompt cannot skip the
+  #    prompts after it; the setup reopens the modal if a failed case closed it.
+  #  - KNOWN PRODUCT ISSUES: the same coverage as the FFA answers suite
+  #    (tests/support/knownIssues.ts). Prompt 6 ("Advisory Motion training
+  #    content has not been loaded", ~140 chars) and prompt 7 ("please reach out
+  #    to TBC") are marked EXPECTED TO FAIL. A Service Catalogue content gap on
+  #    any prompt is annotated as the known issue instead of failing.
+  #  - The skip overrides RUN_OPPORTUNITIES, which used to opt this suite in. To
+  #    re-enable, delete the first test.skip(true, ...) line in
+  #    tests/coachMeOpportunitiesAnswers.spec.ts; it then runs again only with
+  #    RUN_OPPORTUNITIES set (npm run test:opportunities:answers).

@@ -117,6 +117,7 @@ Each suite has a plain, a `:headed` and (mostly) a `:secure` variant, e.g.
 | `npm run test:my-book` | `myBook*.spec.ts` (5 specs) | Customer Value Portal → My Book (Beta): header (view switcher, Demo Mode, text, controls), the Accounts tab (tabs, counts, columns, row values, priority order, sorting, row expand, account navigation), the Inbox tab (first 3 alert cards, Upcoming events text), the Dismissed Alerts tab (first 3 dismissed alerts) and the Campaign Announcements tab (filters, summary, first 3 announcements) |
 | `npm run test:ffa-coach-me` | `coachMeFFA.spec.ts` | FFA tab + Coach Me prompts (read-only) |
 | `npm run test:ffa-coach-me-answers` | `coachMeFFAAnswers.spec.ts` | Runs each FFA prompt and checks the AI answer |
+| `npm run test:ffa-coach-me:all` | `coachMeFFA.spec.ts` + `coachMeFFAAnswers.spec.ts` | FFA prompts and answers together |
 | `npm run test:expansion-coach-me` | `expansionPlanCoachMe.spec.ts` | Expansion Plan tab + Coach Me prompts (read-only) |
 | `npm run test:expansion-coach-me-answers` | `expansionPlanCoachMeAnswers.spec.ts` | Runs each Expansion Plan prompt and checks the AI answer |
 | `npm run test:roadmap-coach-me` | `accountRoadmapCoachMe.spec.ts` | Account Roadmap tab + Coach Me prompts (read-only) |
@@ -127,13 +128,14 @@ Each suite has a plain, a `:headed` and (mostly) a `:secure` variant, e.g.
 | `npm run report` | | Open the last HTML report |
 | `npm run typecheck` | | Type-check every spec, page object and support file |
 
-> **Opportunities Coach Me answers are opt-in LOCALLY.** `coachMeOpportunities.spec.ts`
-> (prompts, read-only) runs by default. `coachMeOpportunitiesAnswers.spec.ts` (8 real AI
-> runs) is skipped unless `RUN_OPPORTUNITIES` is set — run it with
-> `npm run test:opportunities:answers`. **CI sets `RUN_OPPORTUNITIES=1` for every run**, so
-> the `answers` / `nightly` / `coach-me` / `full` suites do include it; the gate only keeps
-> a bare local `playwright test` from triggering eight AI runs. (It did apply to CI until
-> Nov 2026, which meant those suites reported green having silently skipped the spec.)
+> **Opportunities Coach Me specs are DISABLED (Dec 2026).** Coach Me on Opportunities is
+> hidden in the product for now, so `coachMeOpportunities.spec.ts` and
+> `coachMeOpportunitiesAnswers.spec.ts` skip every case unconditionally (`test.skip(true, ...)`
+> at the top of each describe), on CI too. Delete that line to re-enable them. After that,
+> `coachMeOpportunitiesAnswers.spec.ts` (7 real AI runs) is again opt-in LOCALLY: it skips
+> unless `RUN_OPPORTUNITIES` is set (`npm run test:opportunities:answers`). CI sets
+> `RUN_OPPORTUNITIES=1` for every run, so a bare local `playwright test` is the only thing
+> the gate keeps from triggering the AI runs.
 
 The Coach Me answer specs share their per-prompt flow and answer checks
 (`MIN_ANSWER_LENGTH`, content-gap/placeholder/topic checks, attachment, clear chat) in
@@ -181,7 +183,21 @@ retried.
   the test checks only the affected behaviour, e.g. one test per prompt.
 - `expectKnownIssueStillPresent(issue, observed)`: tolerates only the specific symptom
   and keeps every other check hard. Use it in a test that checks several things, e.g.
-  the Expansion Plan answers test and its known 404.
+  the Personal Digest refresh test, which tolerates only the known 504 from
+  `refresh_news`. If the symptom is not observed, the test fails with "looks fixed".
+- `knownContentGap` (an option of `askAndCheckAnswer` in
+  [tests/support/coachMeAnswers.ts](tests/support/coachMeAnswers.ts)): for a symptom that
+  is **not deterministic**, such as the FFA "Service Catalogue entry not loaded" decline,
+  which appears on different prompts and in different words from run to run. An answer
+  matching `CONTENT_GAP` is annotated with the issue instead of failing; an answer that
+  doesn't match records nothing. Every other check stays hard. **There is no automatic
+  "looks fixed" signal**: once the bug is fixed the annotation simply stops appearing, so
+  check the report for it before deleting the entry.
+
+Per-prompt markers for the FFA/Opportunities answer specs live in
+`OPPORTUNITY_PROMPT_KNOWN_ISSUES` (also in `coachMeAnswers.ts`). They are keyed by prompt
+**text**, so adding or removing a prompt cannot shift a marker onto the wrong question,
+and a marker whose prompt no longer exists stops the spec from loading.
 
 #### Failure screenshots
 

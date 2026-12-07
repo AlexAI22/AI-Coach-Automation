@@ -60,7 +60,8 @@ Feature: Sales Coach
 
   # NOTE: These are MUTATING scenarios — each creates a real chat and triggers a
   # full AI run (~1-2 minutes, longer for some legacy agents) in the shared
-  # "Automation Project".
+  # "Automation Project". The spec tags them @mutating, which keeps them out of
+  # every automatic CI run; only the manual "full" suite runs them.
   @mutating
   Scenario Outline: Create a chat with a primary (structured-output) agent
     Given I dismiss the "Welcome to AI Coach" modal if it is shown

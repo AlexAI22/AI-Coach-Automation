@@ -1,6 +1,6 @@
 import { Page, Locator, expect } from '@playwright/test';
 import { CustomerValuePortalPage } from './CustomerValuePortalPage';
-import { CUSTOMER_ACCOUNT_PATH } from '../support/routes';
+import { CUSTOMER_ACCOUNT_PATH, CUSTOMER_LIST_VIEW_PATH } from '../support/routes';
 
 /**
  * Customer account detail page
@@ -76,6 +76,14 @@ export class CustomerAccountPage {
    * class back (that would be a cycle).
    */
   static readonly PATH = CUSTOMER_ACCOUNT_PATH;
+
+  /**
+   * Where the header's "Customers" breadcrumb (customersLink) points: the
+   * Customer List view. It was the bare '/customer-value-portal' until Dec 2026
+   * and is now '/customer-value-portal/customers', whether the page was reached
+   * from the list or by a deep link.
+   */
+  static readonly CUSTOMERS_PATH = CUSTOMER_LIST_VIEW_PATH;
 
   /** The tab strip labels, in render order (staging, Dec 2026). */
   static readonly TAB_NAMES = [
@@ -638,7 +646,12 @@ export class CustomerAccountPage {
   async openExpansionPlanTab(): Promise<void> {
     await this.openTab('Expansion Plan');
     await this.expansionPlanList.waitFor({ state: 'visible', timeout: 60000 });
-    await this.expansionPlanCards.first().waitFor({ state: 'visible', timeout: 30000 });
+    // The plans are AI-generated and stream in after the list shell. 30s was
+    // not enough on staging (nightly, Dec 2026: the first card had not appeared
+    // after 30s, then rendered on the retry), so the first card gets the same
+    // 60s budget as the list. Waiting on the response that delivers the plans
+    // would be exact, but that endpoint has not been identified yet.
+    await this.expansionPlanCards.first().waitFor({ state: 'visible', timeout: 60000 });
     // The cards stream in one by one and count() does not retry, so callers
     // would otherwise read a half-rendered list.
     let previous = -1;

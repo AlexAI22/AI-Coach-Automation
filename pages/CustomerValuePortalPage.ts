@@ -1,14 +1,19 @@
 import { Page, Locator, expect } from '@playwright/test';
 import { CUSTOMER_ACCOUNT_PATH, CUSTOMER_VALUE_PORTAL_PATH } from '../support/routes';
+import { CustomerListPage } from './CustomerListPage';
 
 /**
  * Customer Value Portal (https://.../customer-value-portal).
  *
  * Layout: a title/description header, a "Demo Mode" toggle and a currency
  * <select> (GBP/USD/EUR), a "Search customers by name" box, a customer table
- * (Customer / Channel / Success Motion / MS L12M Licensing Revenue / MS L12M ACR /
- * L12M Invoiced Total / Account Team columns) and pagination controls with a
- * "Showing X of Y customers" label.
+ * and pagination controls with a "Showing X of Y customers" label.
+ *
+ * The customer table is the same six-column grid as the Customer List view
+ * (Customer / Channel / MS L12M Licensing Revenue / MS L12M ACR / L12M Invoiced
+ * Total / Account Team), so its column titles and cell indexes are read from
+ * CustomerListPage.COLUMNS / CustomerListPage.CELL rather than copied here. The
+ * "Success Motion" column was removed from the app (Dec 2026).
  *
  * The app no longer emits `data-sentry-component` hooks, so locators are
  * anchored on accessible roles, text and grid structure, matching the rest of
@@ -51,7 +56,9 @@ export class CustomerValuePortalPage {
     const main = page.locator('main');
 
     this.root = main;
-    this.heading = page.getByRole('heading', { name: 'Microsoft Customer Insights', level: 1 });
+    // Same h1 as the Customer List view (/customer-value-portal/customers),
+    // which is where the account page's "Customers" breadcrumb now leads.
+    this.heading = page.getByRole('heading', { name: CustomerListPage.TITLE, level: 1 });
     // The subtitle is rendered twice (responsive layouts); scope to the first.
     // Matched by pattern because the qualifier has already changed once
     // ("your EMEA customer relationships" -> "your Microsoft customer
@@ -240,14 +247,16 @@ export class CustomerValuePortalPage {
   }
 
   /**
-   * The first monetary cell within a given row. Each row is a seven-column grid
-   * (Customer, Channel, Success Motion, MS L12M Licensing Revenue, MS L12M ACR,
-   * L12M Invoiced Total, Account Team), so the fourth cell is the MS L12M
-   * Licensing Revenue value. The money cells are spans rather than divs, so
-   * the columns are counted across every child tag.
+   * The MS L12M Licensing Revenue cell within a given row. The money cells are
+   * spans rather than divs, so the columns are counted across every child tag.
+   *
+   * This used to be a hard-coded nth(3) from the seven-column layout that had
+   * "Success Motion" third. Once that column was removed, nth(3) silently
+   * pointed at MS L12M ACR, which still carries a currency symbol, so nothing
+   * failed. The index now comes from the shared CustomerListPage.CELL.
    */
   revenueCellOf(row: Locator): Locator {
-    return row.locator(':scope > *').nth(3);
+    return row.locator(':scope > *').nth(CustomerListPage.CELL.licensingRevenue);
   }
 
   /** Trimmed name text of the first customer row (waits for it to render). */

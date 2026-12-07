@@ -1,6 +1,7 @@
 import { test, expect } from './support/fixtures';
 import { CustomerValuePortalPage } from '../pages/CustomerValuePortalPage';
 import { CustomerAccountPage } from '../pages/CustomerAccountPage';
+import { CustomerListPage } from '../pages/CustomerListPage';
 import { watchHttpErrors } from './support/httpErrors';
 import { hasCredentials } from '../support/credentials';
 
@@ -77,17 +78,14 @@ test.describe('Customer Value Portal (reused session)', () => {
 
   test('should render the customer table with all column headers', async () => {
     await expect(cvp.tableHeader).toBeVisible({ timeout: 20000 });
-    for (const col of [
-      'Customer',
-      'Channel',
-      'Success Motion',
-      'MS L12M Licensing Revenue',
-      'MS L12M ACR',
-      'L12M Invoiced Total',
-      'Account Team',
-    ]) {
-      await expect(cvp.tableHeader).toContainText(col);
+    // Same six-column grid as the Customer List view, so the titles come from
+    // its page object (customers.spec.ts TC-CL-07 asserts the same list).
+    for (const { title } of CustomerListPage.COLUMNS) {
+      await expect(cvp.tableHeader).toContainText(title);
     }
+    // Removed from the app in Dec 2026. Asserted absent so the column coming
+    // back is noticed: revenueCellOf() relies on CustomerListPage.CELL indexes.
+    await expect(cvp.tableHeader).not.toContainText('Success Motion');
   });
 
   test('should list customers and match the "Showing X of Y" count', async () => {
@@ -264,13 +262,17 @@ test.describe('Customer Value Portal — Account navigation (reused session)', (
     // The account view can take ~20s to mount after a currency change.
     await expect(account.heading).toHaveText(name, { timeout: 45000 });
     await expect(account.customerId).toContainText(/ID:\s*\d+/);
-    await expect(account.customersLink).toHaveAttribute('href', '/customer-value-portal');
+    await expect(account.customersLink).toHaveAttribute('href', CustomerAccountPage.CUSTOMERS_PATH);
   });
 
-  test('should navigate back to the portal via the breadcrumb', async ({ page }) => {
+  // The breadcrumb now leads to the Customer List view
+  // (/customer-value-portal/customers), not the bare portal path. Mirrors
+  // customerAccount.spec.ts TC-CA-15.
+  test('should navigate back to the customer list via the breadcrumb', async ({ page }) => {
     await cvp.openCustomer(0);
     await account.customersLink.click();
-    await expect(page).toHaveURL(/\/customer-value-portal(\?|$)/);
+    await page.waitForURL((u) => u.pathname.replace(/\/$/, '') === CustomerAccountPage.CUSTOMERS_PATH);
+    await expect(page).toHaveURL(/\/customer-value-portal\/customers(\?|$)/);
     await expect(cvp.heading).toBeVisible();
   });
 });
@@ -314,7 +316,7 @@ for (const customer of ACCOUNTS) {
       );
       await expect(account.heading).toHaveText(customer.name);
       await expect(account.customerId).toContainText(/ID:\s*\d+/);
-      await expect(account.customersLink).toHaveAttribute('href', '/customer-value-portal');
+      await expect(account.customersLink).toHaveAttribute('href', CustomerAccountPage.CUSTOMERS_PATH);
     });
 
     test('should render the four KPI cards with their titles', async () => {
