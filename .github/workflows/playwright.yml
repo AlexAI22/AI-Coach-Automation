@@ -1,9 +1,15 @@
 name: Playwright Tests
 
 # Credentials come from repository secrets (Settings > Secrets and variables >
-# Actions):
-#   AICOACH_EMAIL     - staging account email
-#   AICOACH_PASSWORD  - staging account password
+# Actions). Login is Insight SSO: PropelAuth "Sign in with SSO" -> Microsoft
+# Entra ID (see pages/LoginPage.ts, pages/MicrosoftLoginPage.ts):
+#   AICOACH_EMAIL     - optional; @insight.com account (defaults to
+#                       DEFAULT_SSO_EMAIL in support/credentials.ts)
+#   AICOACH_PASSWORD  - that account's MICROSOFT password. Required here: a
+#                       runner cannot answer the passkey (Windows Hello) prompt,
+#                       so the password route is used. If Entra ID also demands
+#                       MFA, the login stops with a clear error - use an account
+#                       excluded from MFA for unattended runs.
 #
 # Test selection:
 #   push / pull_request        -> "smoke"   (fast, NO AI runs - see below)
@@ -100,19 +106,18 @@ jobs:
       - name: Install Playwright browser (Chromium)
         run: npx playwright install --with-deps chromium
 
-      # Without credentials every credentialed test calls test.skip(), so the
-      # run would report success while asserting nothing - a nightly that is
-      # green because it did no work is worse than one that is red. Fail loudly
-      # instead.
+      # The email has a default (support/credentials.ts), but a runner cannot
+      # answer the passkey prompt, so without a password every credentialed test
+      # would fail at login. Fail loudly here instead, before the run starts.
       - name: Verify credentials are configured
         run: |
-          if [ -z "$EMAIL" ] || [ -z "$PASSWORD" ]; then
-            echo "::error::AICOACH_EMAIL / AICOACH_PASSWORD repository secrets are not set."
-            echo "::error::Without them every credentialed test skips and this run would pass without testing anything."
-            echo "Set them under Settings > Secrets and variables > Actions."
+          if [ -z "$PASSWORD" ]; then
+            echo "::error::AICOACH_PASSWORD repository secret is not set."
+            echo "::error::CI signs in through Microsoft Entra ID with a password; without it the SSO login cannot complete."
+            echo "Set it under Settings > Secrets and variables > Actions."
             exit 1
           fi
-          echo "Credentials present for ${EMAIL%%@*}@..."
+          if [ -n "$EMAIL" ]; then echo "Credentials present for ${EMAIL%%@*}@..."; else echo "Password present; using the default SSO email."; fi
 
       - name: Run tests
         env:

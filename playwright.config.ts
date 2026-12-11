@@ -19,10 +19,11 @@ import { defineConfig, devices } from '@playwright/test';
  *               does (default 250 locally, 0 on CI). Set 0 to disable.
  *  - TRACE    : on = record ONE trace for the whole run (off by default; the
  *               file contains the login request, so keep it local).
- *  - AICoach_MICROSOFT_EMAIL    : login email (legacy fallback: EMAIL)
- *  - AICoach_MICROSOFT_PASSWORD : login password (legacy fallback: PASSWORD).
- *               Pass it in the command, or use
- *               `npm run test:sales-coach:secure` for a hidden prompt.
+ *  - AICoach_MICROSOFT_EMAIL    : Insight SSO email (legacy fallback: EMAIL;
+ *               defaults to DEFAULT_SSO_EMAIL in support/credentials.ts)
+ *  - AICoach_MICROSOFT_PASSWORD : Microsoft password (legacy fallback: PASSWORD).
+ *               Optional locally: without it you approve the Windows Hello /
+ *               passkey prompt once per expired session. Required on CI.
  */
 const isCI = !!process.env.CI;
 const browserKey = (process.env.BROWSER ?? 'chrome').toLowerCase();

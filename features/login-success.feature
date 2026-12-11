@@ -2,60 +2,60 @@
 # tests/login-success.spec.ts. These scenarios document the behaviour in
 # Given/When/Then form; the Playwright spec is the executable implementation.
 #
-# These are logged-out tests against the PropelAuth login screen
-# (staging tenant AICOACH-STAGING) and need no credentials.
+# Email/password login is switched off on PropelAuth (staging tenant
+# AICOACH-STAGING): every visit to the login page lands on "Sign in with SSO"
+# (/en/login_sso). An @insight.com email is handed over (SAML) to Microsoft
+# Entra ID, tenant "Insight Single Sign on".
 #
-# They take the "anonPage" fixture rather than the shared authenticated page:
-# a SECOND window in the same browser, created only when these scenarios run,
-# with cookies cleared between them (tests/support/fixtures.ts).
+# These are logged-out tests and need no credentials. They take the "anonPage"
+# fixture rather than the shared authenticated page: a SECOND window in the same
+# browser, created only when these scenarios run, with cookies cleared between
+# them (tests/support/fixtures.ts).
 
-Feature: Login
+Feature: Login (SSO)
   As a visitor of the AI Coach app
-  I want a working login screen with validation and navigation
-  So that I can sign in, recover my password, or sign up
+  I want to be sent to my organization's single sign-on
+  So that I sign in with my Insight Microsoft account
 
   Background:
     Given I am on the AI Coach login page
 
-  Scenario: Display all login form elements
-    Then the "Log in to ..." heading is visible
-    And the Email field is visible
-    And the Password field is visible
-    And the "Log in with email" button is visible
-    And the "Forgot password?" link is visible
-    And the "Sign up" link is visible
-    # Present in the DOM but hidden by default (opacity:0; pointer-events:none),
-    # so it is asserted as ATTACHED rather than visible.
-    And the "Sign in with SSO" link is attached to the page
+  Scenario: Redirect a logged-out visitor to the Sign in with SSO page
+    Then the URL matches "/login_sso"
+    And the "Sign in with SSO" heading is visible
+    And the text "Enter your organization email address to sign in." is visible
+    And the Email field (type "email") is visible
+    And the "Continue" button is visible
 
-  Scenario: Reject invalid credentials and keep the user on the login page
-    When I log in with email "invalid@test.com" and password "WrongPassword123!"
-    Then the URL still matches "/login"
-    And the "Log in with email" button is still visible
+  Scenario: Stay on the SSO page when Continue is pressed with no email
+    When I press "Continue" with the Email field empty
+    Then the URL still matches "/login_sso"
     And the Email field is still visible
+    And no "Organization not found" error is shown
 
-  Scenario: Do not authenticate when submitting empty fields
-    When I submit the login form with both fields empty
-    Then the URL still matches "/login"
-    And the Email field is still visible
-    And the Password field is still visible
+  Scenario: Block a malformed email with the browser validation
+    When I submit the email "not-an-email"
+    Then the URL still matches "/login_sso"
+    And the Email field is reported invalid by the browser
 
-  Scenario: Navigate to the Forgot Password page
-    When I click the "Forgot password?" link
-    Then the URL matches "/forgot_password"
+  Scenario: Report "Organization not found" for a domain without SSO
+    When I submit the email "invalid@test.com"
+    Then the error "Organization not found" is visible
+    And the Email field is marked aria-invalid
+    And the URL still matches "/login_sso"
 
-  Scenario: Navigate to the Sign Up page
-    When I click the "Sign up" link
-    Then the URL matches "/signup"
+  Scenario: Hand an @insight.com email over to Microsoft Entra ID
+    When I submit the email "sso-routing-check@insight.com"
+    Then the URL is the Microsoft Entra ID SAML sign-in (login.microsoftonline.com/<tenant>/saml2)
+    And Microsoft's email box is pre-filled with "sso-routing-check@insight.com"
 
   # Notes:
-  #  - THE FAILURE SCENARIOS ASSERT BEHAVIOUR, NOT MESSAGES. PropelAuth no
-  #    longer renders a locatable inline/form-level error node (it used to show
-  #    "Email required" / "Password required" and a no-account-found banner), so
-  #    the scenarios prove what matters - the user is NOT authenticated and the
-  #    form is still there - instead of waiting out a timeout on a message the
-  #    provider can reword or drop at any time.
-  #  - Successful, credentialed login is covered separately: support/session.ts
-  #    logs in once per run, in the shared window, and sales-coach.spec.ts
-  #    asserts the app is reached without re-logging in. Tracing is off by
-  #    default so real credentials are never captured in a trace artifact.
+  #  - The hand-off scenario stops at Microsoft's email box, so it uses an
+  #    address that only has to carry the SSO domain; no real account signs in.
+  #  - The PropelAuth email field re-renders right after the first keystroke and
+  #    can drop the leading characters, so the page object re-fills it until the
+  #    value sticks before pressing Continue.
+  #  - The credentialed SSO login runs once per run in support/session.ts
+  #    (PropelAuth -> Microsoft: passkey, or "Use my password" when a password is
+  #    set -> optional MFA -> "Stay signed in?"), and sales-coach.spec.ts asserts
+  #    the app is reached without logging in again.

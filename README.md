@@ -1,14 +1,15 @@
 # AI Coach Automation
 
 End-to-end UI test automation for the **AI Coach** application (staging), built with
-[Playwright](https://playwright.dev/) and TypeScript. The suite covers the PropelAuth
-login flow and the authenticated app: **Sales Coach** (agents, chat creation, response
+[Playwright](https://playwright.dev/) and TypeScript. The suite covers the SSO
+login flow (PropelAuth -> Microsoft Entra ID) and the authenticated app: **Sales Coach** (agents, chat creation, response
 download), **Personal Digest**, the **Customer Value Portal** and the account-level
 **Coach Me** assistants (FFA, Expansion Plan, Account Roadmap). It uses the Page Object
 Model, a single shared browser window, and a reused authentication session.
 
 - **App under test:** `https://stage-aicoach.insight.com` (staging)
-- **Auth provider:** PropelAuth (staging tenant `AICOACH-STAGING`)
+- **Auth provider:** PropelAuth (staging tenant `AICOACH-STAGING`), **SSO only**: it hands
+  `@insight.com` accounts to Microsoft Entra ID (tenant "Insight Single Sign on")
 - **UI framework:** Mantine
 
 ---
@@ -31,8 +32,7 @@ environment variables (see below). Locally the default is real **Google Chrome**
 
 - **Node.js** 20.x or later (CI runs on Node 24)
 - **PowerShell 7 (`pwsh`)** for the `:secure` scripts
-- A valid **AI Coach staging account** (PropelAuth staging has a separate user store
-  from production)
+- An **Insight (`@insight.com`) Microsoft account** with access to AI Coach staging
 
 ---
 
@@ -48,13 +48,13 @@ npx playwright install
 
 ### Credentials & run configuration
 
-Credentials are **not stored in the repo**. They are read from environment variables at
-runtime; no `.env` loader is used.
+The password is **not stored in the repo**. Credentials are read from environment
+variables at runtime; no `.env` loader is used.
 
 | Variable | Values | Default |
 |----------|--------|---------|
-| `AICoach_MICROSOFT_EMAIL` (legacy: `EMAIL`) | staging account email | none (required) |
-| `AICoach_MICROSOFT_PASSWORD` (legacy: `PASSWORD`) | staging account password | none (required) |
+| `AICoach_MICROSOFT_EMAIL` (legacy: `EMAIL`) | Insight SSO email | `DEFAULT_SSO_EMAIL` in [support/credentials.ts](support/credentials.ts) |
+| `AICoach_MICROSOFT_PASSWORD` (legacy: `PASSWORD`) | Microsoft password for that account | none: optional locally, **required on CI** |
 | `BROWSER` | `chrome` \| `chromium` \| `edge` \| `firefox` \| `webkit` (case-insensitive) | `chrome` |
 | `HEADLESS` | `true` \| `false` | `false` locally, `true` on CI |
 | `SLOWMO` | ms to pause before each action (Chromium-based browsers) | `250` locally, `0` on CI |
@@ -66,17 +66,33 @@ runtime; no `.env` loader is used.
 Both credential naming schemes are accepted; the `AICoach_MICROSOFT_*` names win when
 both are set. A trailing newline in a secret is trimmed automatically.
 
+#### How the SSO login works
+
+1. PropelAuth "Sign in with SSO": the email is entered and **Continue** is pressed.
+2. Microsoft Entra ID (SAML). Which screens appear depends on the account and device:
+   - **No password set (local default):** the account's passwordless route. Approve the
+     **Windows Hello / passkey** prompt (and MFA, if asked) within 3 minutes. Run headed
+     (the local default) so the prompt is in front of you.
+   - **Password set:** the passkey prompt is stubbed out (Chromium), Microsoft offers
+     **Use my password**, and the password is submitted; then **Stay signed in? → Yes**.
+3. The session is saved to `playwright/.auth/user.json`, so later runs skip all of this
+   until it expires.
+
+A failure that retrying cannot fix (no SSO organization for the email, rejected
+password, MFA on CI, a prompt nobody answered) stops the run: every later test fails
+immediately with the same reason instead of repeating the login.
+
 ```powershell
-# PowerShell
-$env:AICoach_MICROSOFT_EMAIL="you@insight.com"; $env:AICoach_MICROSOFT_PASSWORD="your-password"; npm run test:sales-coach
+# PowerShell: passwordless, approve Windows Hello once
+npm run test:sales-coach
+# or with the password route
+$env:AICoach_MICROSOFT_PASSWORD="your-password"; npm run test:sales-coach
 ```
 
 ```bash
 # bash / CI
-EMAIL='you@insight.com' PASSWORD='your-password' BROWSER=chromium HEADLESS=true npm run test:sales-coach
+PASSWORD='your-password' BROWSER=chromium HEADLESS=true npm run test:sales-coach
 ```
-
-Without credentials, every credentialed test **skips** (only the login-form specs run).
 
 #### Keeping the password off the command line
 
@@ -109,7 +125,7 @@ Each suite has a plain, a `:headed` and (mostly) a `:secure` variant, e.g.
 |---------|---------|-------------|
 | `npm test` | all | Full suite (includes the slow, mutating tests below) |
 | `npm run test:headed` | all | Full suite, visible browser |
-| `npm run test:login` | `login-success.spec.ts` | Login form (logged-out window) |
+| `npm run test:login` | `login-success.spec.ts` | SSO login page (logged-out window) |
 | `npm run test:sales-coach` | `sales-coach.spec.ts` | Sales Coach landing, welcome modal, **agent chat creation** |
 | `npm run test:download-response` | `downloadAgentResponse.spec.ts` | "Download response" `.docx` export for every agent chat in a project |
 | `npm run test:personal-digest` | `personal-digest.spec.ts` | Personal Digest → Daily Digest |
@@ -219,7 +235,7 @@ with worker-scoped `context`/`page` fixtures in
 [tests/support/fixtures.ts](tests/support/fixtures.ts); the login happens in that same
 window, so there is no `globalSetup`.
 
-- The login-form specs need a logged-out page, so they take `anonPage` instead of
+- The SSO login-page specs need a logged-out page, so they take `anonPage` instead of
   `page`. That is a second window in the **same** browser, created only when those
   specs run.
 - Playwright discards a worker after a test failure, so a failing run reopens the
@@ -281,11 +297,13 @@ Add these under **Settings → Secrets and variables → Actions**:
 
 | Secret | Value |
 |--------|-------|
-| `AICOACH_EMAIL` | staging account email |
-| `AICOACH_PASSWORD` | staging account password |
+| `AICOACH_EMAIL` | optional: `@insight.com` SSO account (defaults to `DEFAULT_SSO_EMAIL`) |
+| `AICOACH_PASSWORD` | **required**: that account's Microsoft password |
 
 They are mapped to the `EMAIL` / `PASSWORD` environment variables the suite reads;
-credentials are never stored in the repository.
+the password is never stored in the repository. A runner cannot answer a passkey or
+MFA prompt: if Entra ID demands MFA for the account, the run stops at login with an
+`AuthBlockedError` that says so. Unattended runs need an account excluded from MFA.
 
 ---
 
@@ -294,7 +312,8 @@ credentials are never stored in the repository.
 ```
 .
 ├── pages/                              # Page Object Model
-│   ├── LoginPage.ts                    # PropelAuth login screen
+│   ├── LoginPage.ts                    # PropelAuth "Sign in with SSO" screen + full SSO login
+│   ├── MicrosoftLoginPage.ts           # Microsoft Entra ID sign-in screens (passkey, password, MFA, stay signed in)
 │   ├── SalesCoachPage.ts               # Authenticated app shell + Sales Coach page, sidebar projects/chats
 │   ├── DraftChatPage.ts                # Project view (agent cards) and the draft-chat form
 │   ├── PersonalDigestPage.ts           # Personal Digest → Daily Digest / Market Trends
@@ -309,7 +328,7 @@ credentials are never stored in the repository.
 │   ├── CustomerAccountPage.ts          # Account detail: KPIs, tabs (Expansion Plan, Opportunities, Account Roadmap, Deep Dive, FFA, …)
 │   └── CoachMeModalPage.ts             # Coach Me modal: suggested questions, Ask, answers, Clear chat
 ├── tests/
-│   ├── login-success.spec.ts           # Login form (logged-out `anonPage`)
+│   ├── login-success.spec.ts           # SSO login page (logged-out `anonPage`)
 │   ├── sales-coach.spec.ts             # Sales Coach landing + agent chat creation (mutating)
 │   ├── downloadAgentResponse.spec.ts   # .docx export of every agent chat in a project
 │   ├── personal-digest.spec.ts         # Daily Digest
@@ -359,14 +378,14 @@ they can be used for local reconnaissance without ever running in CI.
 UI structure and locators live in `pages/`; specs stay focused on behavior and
 assertions. The app no longer emits `data-sentry-component` hooks, so locators are
 anchored on accessible roles, labels, text and structure (`getByRole`, `getByText`,
-`getByTestId` where available) rather than brittle CSS. Credential errors are matched by
-message because PropelAuth renders them with generated (unstable) Mantine class names.
+`getByTestId` where available) rather than brittle CSS. The Microsoft sign-in screens are
+the exception: their stable `name` attributes (`loginfmt`, `passwd`) are used.
 
 ### Session reuse (log in once)
-`support/session.ts` logs in a single time (in the run's shared window, on the first
-test that needs it) and saves the authenticated session to
-`playwright/.auth/user.json`. Later runs load that file, so they skip the login form
-entirely; if the saved session has expired (staging redirects to PropelAuth), it logs in
+`support/session.ts` signs in through SSO a single time (in the run's shared window, on
+the first test that needs it) and saves the authenticated session to
+`playwright/.auth/user.json`. Later runs load that file, so they skip the login
+entirely; if the saved session has expired (staging redirects to PropelAuth), it signs in
 again and refreshes the file. Credentialed specs therefore start **already
 authenticated** and never re-login per test.
 
@@ -434,10 +453,12 @@ On CI, download the `playwright-report-<run_id>` artifact from the workflow run.
 
 | Symptom | Cause / fix |
 |---------|-------------|
-| `No account found with those credentials` | Account not registered in the **staging** PropelAuth tenant, or wrong password. |
-| Credentialed tests are skipped | Credential env vars not set for the run. Pass them in the command or use a `:secure` script. |
-| CI fails at "Verify credentials are configured" | `AICOACH_EMAIL` / `AICOACH_PASSWORD` repository secrets are missing. |
-| `Your account has been locked for security reasons` | Too many failed logins tripped PropelAuth's lockout; reset the password or wait. |
+| `Organization not found` / `PropelAuth has no SSO organization` | The email's domain has no SSO organization. Use an `@insight.com` account (check `AICOACH_EMAIL` on CI). |
+| `Microsoft rejected the password` | Wrong `AICoach_MICROSOFT_PASSWORD` / `AICOACH_PASSWORD`. Fix it before re-running; repeated attempts can lock the account. |
+| `Microsoft requires multi-factor authentication` (CI) | Entra ID asks for MFA, which a runner cannot answer. Use an account excluded from MFA for unattended runs. |
+| `did not return to the app ... waiting for a person` | Nobody approved the Windows Hello / passkey / MFA prompt within 3 minutes. Re-run headed and approve it, or set the password. |
+| `Login already failed earlier in this run` | Follows one of the errors above; the first failing test has the real reason. |
+| CI fails at "Verify credentials are configured" | The `AICOACH_PASSWORD` repository secret is missing. |
 | `page.goto` timeout | Staging responding slowly; navigation uses `waitUntil: 'domcontentloaded'`, and re-running usually clears it. |
 | Page loads but expected content never appears | Possibly a renamed route: the app falls back to the portal list instead of 404. Check [support/routes.ts](support/routes.ts). |
 | Flaky failures when running in parallel | Shared staging account + slow backend. The config pins the run to one worker; don't override it with `--workers`. |

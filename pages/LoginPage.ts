@@ -1,61 +1,37 @@
 import { Page, Locator, expect } from '@playwright/test';
+import { AuthBlockedError, MicrosoftLoginPage, IDENTITY_PROVIDER_URL } from './MicrosoftLoginPage';
 
+/** Upper bound for the whole SSO round-trip, including time for a person to answer a passkey/MFA prompt. */
+const SSO_LOGIN_TIMEOUT_MS = 180000;
+
+/**
+ * PropelAuth "Sign in with SSO" page (staging tenant AICOACH-STAGING).
+ *
+ * Email/password login was switched off on PropelAuth: every visit to the login
+ * page now lands on /en/login_sso, which only asks for an organization email.
+ * PropelAuth then looks the domain up (GET /api/fe/v3/login/check) and, for
+ * @insight.com, hands off over SAML to Microsoft Entra ID; see
+ * MicrosoftLoginPage for the rest of the flow. A domain with no SSO
+ * organization stays here with "Organization not found".
+ */
 export class LoginPage {
+  static readonly SSO_PATH = /\/login_sso/;
+
   readonly page: Page;
-  readonly emailInput: Locator;
-  readonly passwordInput: Locator;
-  readonly loginButton: Locator;
-  readonly forgotPasswordLink: Locator;
-  readonly signInWithSSOLink: Locator;
-  readonly signUpLink: Locator;
   readonly pageHeading: Locator;
-  /** Inline error shown below the email field on empty submit */
-  readonly emailError: Locator;
-  /** Inline error shown below the password field on empty submit */
-  readonly passwordError: Locator;
-  /** Form-level error shown after submitting credentials that don't match an account */
-  readonly loginError: Locator;
+  readonly introText: Locator;
+  readonly emailInput: Locator;
+  readonly continueButton: Locator;
+  /** Inline error for an email whose domain has no SSO organization. */
+  readonly organizationNotFoundError: Locator;
 
   constructor(page: Page) {
     this.page = page;
-    this.emailInput = page.getByRole('textbox', { name: /email/i });
-    // The Mantine PasswordInput field has no accessible name and its type flips
-    // between "password" and "text" via the visibility toggle, so locate it by
-    // its stable autocomplete attribute (fall back to type=password).
-    this.passwordInput = page
-      .locator('input[autocomplete="current-password"]')
-      .or(page.locator('input[type="password"]'))
-      .first();
-    this.loginButton = page.getByRole('button', { name: 'Log in with email' });
-    this.forgotPasswordLink = page.getByRole('link', { name: 'Forgot password?' });
-    // The "Sign in with SSO" link is always in the DOM but rendered hidden by
-    // default (opacity:0 + pointer-events:none); PropelAuth only reveals it
-    // conditionally. Assert on attachment rather than visibility.
-    this.signInWithSSOLink = page.getByRole('link', { name: 'Sign in with SSO' });
-    this.signUpLink = page.getByRole('link', { name: 'Sign up' });
-    this.pageHeading = page.getByRole('heading', { name: /log in to/i });
-    // Mantine renders field-level validation errors with these stable component classes
-    this.emailError = page.locator('[class*="TextInput-error"]');
-    this.passwordError = page.locator('[class*="PasswordInput-error"]');
-    // Form-level error after a rejected submit. PropelAuth renders it as a
-    // Mantine Text node with only generated classes, so match it by message.
-    // Covers both "no such account" and the lockout response.
-    this.loginError = page.getByText(
-      /no account found with those credentials|your account has been locked/i,
-    );
-  }
-
-  /**
-   * Logs in and waits for a successful authentication, i.e. the app navigates
-   * away from the login screen.
-   *
-   * NOTE: credentials are inherently present in the login network request, which
-   * a Playwright trace would capture. The credentialed test that calls this runs
-   * with `trace: 'off'` (see login.spec.ts) so no trace.zip ever embeds them.
-   */
-  async loginExpectingSuccess(email: string, password: string): Promise<void> {
-    await this.login(email, password);
-    await expect(this.page).not.toHaveURL(/login/, { timeout: 15000 });
+    this.pageHeading = page.getByRole('heading', { name: 'Sign in with SSO' });
+    this.introText = page.getByText('Enter your organization email address to sign in.');
+    this.emailInput = page.getByRole('textbox', { name: 'Email' });
+    this.continueButton = page.getByRole('button', { name: 'Continue' });
+    this.organizationNotFoundError = page.getByText('Organization not found');
   }
 
   async goto(): Promise<void> {
@@ -64,27 +40,67 @@ export class LoginPage {
     await this.page.goto('/', { waitUntil: 'domcontentloaded' });
   }
 
-  async login(email: string, password: string): Promise<void> {
+  async isLoaded(): Promise<void> {
+    await expect(this.pageHeading).toBeVisible();
+    await expect(this.continueButton).toBeVisible();
+  }
+
+  /** Enters an organization email and presses Continue. */
+  async submitEmail(email: string): Promise<void> {
     await this.fillStable(this.emailInput, email);
-    await this.fillStable(this.passwordInput, password);
-    await this.loginButton.click();
+    await this.continueButton.click();
+  }
+
+  /**
+   * Full SSO login: PropelAuth email step, then Microsoft Entra ID, until the
+   * app is reached.
+   *
+   * With a password the password route is taken (passkey prompts are stubbed
+   * out). Without one the account's passwordless route is used, which needs a
+   * person at the machine (Windows Hello / passkey), so it is only allowed
+   * outside CI.
+   *
+   * NOTE: the password is inherently present in the Microsoft login request,
+   * which a Playwright trace would capture; tracing is off by default.
+   */
+  async loginExpectingSuccess(email: string, password?: string): Promise<void> {
+    const microsoft = new MicrosoftLoginPage(this.page);
+    const interactive = !process.env.CI;
+    const run = async () => {
+      await this.submitEmail(email);
+      await this.waitForHandOff(email);
+      await microsoft.signIn({ email, password, interactive, timeoutMs: SSO_LOGIN_TIMEOUT_MS });
+    };
+    // Only a person at the machine can answer the OS passkey prompt, so stub it
+    // out whenever the password route is available or nobody is there.
+    await (password || !interactive ? microsoft.withoutPasskeys(run) : run());
+    await expect(this.page).not.toHaveURL(IDENTITY_PROVIDER_URL, { timeout: 30000 });
+  }
+
+  /** Waits until PropelAuth sends the browser on to the organization's identity provider. */
+  private async waitForHandOff(email: string): Promise<void> {
+    await expect(
+      this.organizationNotFoundError.or(this.page.locator('body').filter({ hasNot: this.pageHeading })),
+    ).toBeVisible({ timeout: 30000 });
+    if (await this.organizationNotFoundError.isVisible()) {
+      throw new AuthBlockedError(
+        `PropelAuth has no SSO organization for "${email}" (Organization not found). ` +
+          'Use an @insight.com account in AICoach_MICROSOFT_EMAIL (CI: AICOACH_EMAIL).',
+      );
+    }
   }
 
   /**
    * Fills a PropelAuth field and confirms the value actually stuck.
    *
-   * The PropelAuth email field runs an async SSO/email check on first input and
-   * re-renders the (controlled) input right after. A plain `fill()` is wiped by
-   * that re-render (leaving the field empty -> "Email required") and
-   * `pressSequentially` loses its leading keystrokes (wrong email -> "No account
-   * found"). So we fill, let the check settle, and re-fill until the DOM value
-   * matches what we intended before moving on.
+   * The PropelAuth email field re-renders the (controlled) input shortly after
+   * the first keystroke, which wipes or truncates what was typed (observed:
+   * "alexandru.strangov@..." arriving as "andru.strangov@..."). So we fill, let
+   * it settle, and re-fill until the DOM value matches before moving on.
    */
   private async fillStable(field: Locator, value: string): Promise<void> {
-    // A single-line input silently drops newlines, so the value that can
-    // actually land in the field is the input minus any CR/LF. Compare against
-    // that so a credential stored with a stray newline can't make the check
-    // loop forever (and then hard-fail) even though the field holds the right text.
+    // A single-line input silently drops newlines, so compare against the value
+    // that can actually land in the field.
     const expected = value.replace(/[\r\n]+/g, '');
     await field.click();
     await field.fill(expected);
@@ -95,10 +111,5 @@ export class LoginPage {
     }
     // Surface a clear failure rather than submitting a half-typed value.
     await expect(field).toHaveValue(expected, { timeout: 3000 });
-  }
-
-  async isLoaded(): Promise<void> {
-    await expect(this.loginButton).toBeVisible();
-    await expect(this.pageHeading).toBeVisible();
   }
 }

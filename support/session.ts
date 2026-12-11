@@ -1,6 +1,8 @@
 import fs from 'fs';
+import path from 'path';
 import { expect, type Page } from '@playwright/test';
 import { LoginPage } from '../pages/LoginPage';
+import { AuthBlockedError } from '../pages/MicrosoftLoginPage';
 import { getEmail, getPassword } from './credentials';
 
 /**
@@ -40,22 +42,42 @@ export function savedSessionExists(): boolean {
  */
 let authInFlight: Promise<void> | null = null;
 
+/**
+ * Records a login failure that retrying cannot fix (AuthBlockedError), so the
+ * rest of the run fails at once instead of every test repeating the SSO
+ * round-trip. It must be a file: Playwright replaces the worker process after
+ * each failed test, which resets module state. It lives in the default output
+ * dir, which Playwright empties at the start of every run, so it never leaks
+ * into the next run.
+ */
+const AUTH_BLOCKED_FILE = path.join('test-results', '.auth-blocked.txt');
+
 export async function ensureAuthenticated(page: Page): Promise<void> {
   if (authInFlight) return authInFlight;
   // Reset on failure so a retry can genuinely try again.
   authInFlight = authenticate(page).catch((error) => {
     authInFlight = null;
+    if (error instanceof AuthBlockedError && !fs.existsSync(AUTH_BLOCKED_FILE)) {
+      fs.mkdirSync(path.dirname(AUTH_BLOCKED_FILE), { recursive: true });
+      fs.writeFileSync(AUTH_BLOCKED_FILE, error.message);
+    }
     throw error;
   });
   return authInFlight;
 }
 
 async function authenticate(page: Page): Promise<void> {
+  if (fs.existsSync(AUTH_BLOCKED_FILE)) {
+    throw new AuthBlockedError(
+      `Login already failed earlier in this run, not retrying: ${fs.readFileSync(AUTH_BLOCKED_FILE, 'utf8')}`,
+    );
+  }
+
   const email = getEmail();
   const password = getPassword();
-  if (!email || !password) {
+  if (!email) {
     console.warn(
-      '[session] No credentials set (AICoach_MICROSOFT_EMAIL/AICoach_MICROSOFT_PASSWORD or EMAIL/PASSWORD) — skipping login; credentialed tests will skip.',
+      '[session] No login email set (AICoach_MICROSOFT_EMAIL or EMAIL) — skipping login; credentialed tests will skip.',
     );
     return;
   }
@@ -77,8 +99,8 @@ async function authenticate(page: Page): Promise<void> {
   // navigation on the login form (which surfaces as an unrelated "element not
   // found" timeout deep in a test). So wait for whichever actually renders.
   await expect(
-    loginPage.loginButton.or(appShell).first(),
-    'Neither the AI Coach app shell nor the PropelAuth login form rendered',
+    loginPage.continueButton.or(appShell).first(),
+    'Neither the AI Coach app shell nor the PropelAuth "Sign in with SSO" page rendered',
   ).toBeVisible({ timeout: 45000 });
 
   if (await appShell.isVisible()) {
@@ -89,9 +111,14 @@ async function authenticate(page: Page): Promise<void> {
     return;
   }
 
-  console.warn('[session] Saved session missing or expired — logging in once for this run.');
+  console.warn(
+    `[session] Saved session missing or expired — signing in once via SSO (${password ? 'password' : 'passwordless'} route).`,
+  );
   await loginPage.isLoaded();
   await loginPage.loginExpectingSuccess(email, password);
+  await expect(appShell, 'SSO login finished but the AI Coach app shell did not render').toBeVisible({
+    timeout: 45000,
+  });
   // Save (or refresh) the session so subsequent runs skip the login form.
   await page.context().storageState({ path: AUTH_FILE });
 }

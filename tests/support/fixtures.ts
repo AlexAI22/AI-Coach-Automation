@@ -167,7 +167,9 @@ export const test = base.extend<SharedTestFixtures, SharedWorkerFixtures>({
       openWindows.delete('shared');
       // The page goes away with the context above.
     },
-    { scope: 'worker' },
+    // The SSO login (PropelAuth -> Microsoft Entra ID) can wait up to 3 minutes
+    // for a passkey/MFA prompt to be answered, beyond the 120s test timeout.
+    { scope: 'worker', timeout: 300000 },
   ],
 
   anonContext: [

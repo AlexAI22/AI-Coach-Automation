@@ -1,13 +1,19 @@
 import { test, expect } from './support/fixtures';
 import { LoginPage } from '../pages/LoginPage';
+import { MicrosoftLoginPage } from '../pages/MicrosoftLoginPage';
 
 /**
- * Login-form behaviour, so these tests need a LOGGED-OUT page: they take
- * `anonPage` instead of `page`. It is a second window in the SAME browser as the
- * rest of the suite (see tests/support/fixtures.ts), opened once and reused by
- * every test here, with cookies cleared in between.
+ * PropelAuth "Sign in with SSO" page behaviour, so these tests need a LOGGED-OUT
+ * page: they take `anonPage` instead of `page`. It is a second window in the
+ * SAME browser as the rest of the suite (see tests/support/fixtures.ts), opened
+ * once and reused by every test here, with cookies cleared in between.
+ *
+ * No credentials are used: the hand-off test uses an address that only has to
+ * carry the SSO domain, and stops at Microsoft's email box.
  */
-test.describe('Login', () => {
+const SSO_DOMAIN_PROBE_EMAIL = 'sso-routing-check@insight.com';
+
+test.describe('Login (SSO)', () => {
   let loginPage: LoginPage;
 
   test.beforeEach(async ({ anonPage }) => {
@@ -16,48 +22,42 @@ test.describe('Login', () => {
     await loginPage.isLoaded();
   });
 
-  test('should display all login form elements', async () => {
+  test('should redirect a logged-out visitor to the Sign in with SSO page', async ({ anonPage }) => {
+    await expect(anonPage).toHaveURL(LoginPage.SSO_PATH);
     await expect(loginPage.pageHeading).toBeVisible();
+    await expect(loginPage.introText).toBeVisible();
     await expect(loginPage.emailInput).toBeVisible();
-    await expect(loginPage.passwordInput).toBeVisible();
-    await expect(loginPage.loginButton).toBeVisible();
-    await expect(loginPage.forgotPasswordLink).toBeVisible();
-    await expect(loginPage.signUpLink).toBeVisible();
-    // The "Sign in with SSO" link is present in the DOM but hidden by default
-    // (opacity:0; pointer-events:none), so assert it's attached, not visible.
-    await expect(loginPage.signInWithSSOLink).toBeAttached();
+    await expect(loginPage.emailInput).toHaveAttribute('type', 'email');
+    await expect(loginPage.continueButton).toBeVisible();
   });
 
-  test('should reject invalid credentials and keep the user on the login page', async ({ anonPage }) => {
-    await loginPage.login('invalid@test.com', 'WrongPassword123!');
-    // Invalid credentials must not authenticate: the user stays on the
-    // PropelAuth login page with the form still available. The provider no
-    // longer renders a locatable inline error node, so we assert the behaviour
-    // (no authentication) rather than a specific message.
-    await expect(anonPage).toHaveURL(/login/, { timeout: 15000 });
-    await expect(loginPage.loginButton).toBeVisible();
+  test('should stay on the SSO page when Continue is pressed with no email', async ({ anonPage }) => {
+    await loginPage.continueButton.click();
+    await expect(anonPage).toHaveURL(LoginPage.SSO_PATH);
     await expect(loginPage.emailInput).toBeVisible();
+    await expect(loginPage.organizationNotFoundError).toHaveCount(0);
   });
 
-  test('should not authenticate when submitting empty fields', async ({ anonPage }) => {
-    await loginPage.loginButton.click();
-    // With no credentials entered the form does not authenticate; the user
-    // remains on the login page with both fields still present.
-    await expect(anonPage).toHaveURL(/login/);
-    await expect(loginPage.emailInput).toBeVisible();
-    await expect(loginPage.passwordInput).toBeVisible();
+  test('should block a malformed email with the browser validation', async ({ anonPage }) => {
+    await loginPage.submitEmail('not-an-email');
+    await expect(anonPage).toHaveURL(LoginPage.SSO_PATH);
+    expect(await loginPage.emailInput.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(false);
   });
 
-  test('should navigate to Forgot Password page', async ({ anonPage }) => {
-    await loginPage.forgotPasswordLink.click();
-    await expect(anonPage).toHaveURL(/forgot_password/);
+  test('should report "Organization not found" for a domain without SSO', async ({ anonPage }) => {
+    await loginPage.submitEmail('invalid@test.com');
+    await expect(loginPage.organizationNotFoundError).toBeVisible();
+    await expect(loginPage.emailInput).toHaveAttribute('aria-invalid', 'true');
+    await expect(anonPage).toHaveURL(LoginPage.SSO_PATH);
   });
 
-  test('should navigate to Sign Up page', async ({ anonPage }) => {
-    await loginPage.signUpLink.click();
-    await expect(anonPage).toHaveURL(/signup/);
+  test('should hand an @insight.com email over to Microsoft Entra ID', async ({ anonPage }) => {
+    await loginPage.submitEmail(SSO_DOMAIN_PROBE_EMAIL);
+    await expect(anonPage).toHaveURL(/^https:\/\/login\.microsoftonline\.com\/[^/]+\/saml2/, { timeout: 30000 });
+    // PropelAuth passes the address as login_hint, so Microsoft pre-fills it.
+    await expect(new MicrosoftLoginPage(anonPage).emailInput).toHaveValue(SSO_DOMAIN_PROBE_EMAIL);
   });
 
-  // The credentialed login + Sales Coach flows live in sales-coach.spec.ts,
-  // where the shared authenticated window is used instead.
+  // The credentialed SSO login itself runs once per run in support/session.ts;
+  // sales-coach.spec.ts asserts the app is reached without logging in again.
 });
